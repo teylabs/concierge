@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int $support_grant_id
  * @property int $workspace_id
- * @property int $operator_id
+ * @property int|null $operator_id
  * @property int $user_id
  * @property CarbonInterface $started_at
  * @property CarbonInterface|null $ended_at

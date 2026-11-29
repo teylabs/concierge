@@ -3,6 +3,7 @@
 namespace Tey\Concierge\Tests\SupportAccess;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use Tey\Concierge\Actions\EndSupportSession;
 use Tey\Concierge\Actions\StartSupportSession;
@@ -46,6 +47,13 @@ class SupportAccessTestCase extends TestCase
                 return response('transferred');
             });
             Route::put('/password', fn () => response('changed'))->middleware('concierge.unsupported');
+            Route::get('/two-factor', fn () => response('two-factor'))->middleware('password.confirm');
+            Route::get('/confirm-password', fn () => response('confirm'))->name('password.confirm');
+            Route::post('/logout', function (Request $request) {
+                Auth::guard(config('concierge.guard'))->logout();
+
+                return response('signed out');
+            });
         });
     }
 }

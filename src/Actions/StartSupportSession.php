@@ -63,8 +63,10 @@ class StartSupportSession
             return $session;
         });
 
-        // No remember token, and a new session id, as any sign-in.
+        // No remember token, and a new session id, as any sign-in. The support person's own password confirmation
+        // stays behind, so password.confirm routes ask again, and only the owner could answer.
         Auth::guard(config('concierge.guard'))->login($user);
+        $request->session()->forget('auth.password_confirmed_at');
         $request->session()->regenerate();
         $request->session()->regenerateToken();
         $request->session()->put(SupportSessions::SESSION_KEY, $session->getKey());

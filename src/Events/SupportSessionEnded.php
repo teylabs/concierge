@@ -12,7 +12,7 @@ class SupportSessionEnded implements ShouldDispatchAfterCommit
     public function __construct(
         public int $workspaceId,
         public int $sessionId,
-        public int $operatorId,
+        public ?int $operatorId,
         public string $reason,
     ) {}
 }

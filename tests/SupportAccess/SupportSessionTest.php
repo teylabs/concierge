@@ -114,3 +114,33 @@ it('refuses unsupported routes and anything that needs recent authentication dur
     $this->post('/support-end')->assertOk();
     $this->actingAs($this->owner)->post('/transfer/'.$this->adminMembership->id)->assertOk();
 });
+
+it('leaves the support person\'s own password confirmation behind', function () {
+    $grant = AllowSupportAccess::run($this->owner, $this->workspace);
+    $this->actingAs($this->support)->withSession(['auth.password_confirmed_at' => time()]);
+    $this->get('/two-factor')->assertOk();
+
+    $this->post('/support/'.$grant->id)->assertOk();
+    $this->get('/two-factor')->assertRedirect('/confirm-password');
+});
+
+it('records signing out as the end of the session, without signing support back in', function () {
+    Event::fake([SupportSessionEnded::class]);
+    $grant = AllowSupportAccess::run($this->owner, $this->workspace);
+    $this->actingAs($this->support)->post('/support/'.$grant->id)->assertOk();
+
+    $this->post('/logout')->assertOk();
+    expect(SupportSession::query()->sole()->end_reason)->toBe('signed_out');
+    Event::assertDispatched(SupportSessionEnded::class, fn ($e) => $e->reason === 'signed_out');
+
+    $this->get('/whoami')->assertOk()->assertDontSee('@example.test');
+});
+
+it('keeps the record of a session after the support person\'s account is deleted', function () {
+    $grant = AllowSupportAccess::run($this->owner, $this->workspace);
+    $this->actingAs($this->support)->post('/support/'.$grant->id)->assertOk();
+    $this->post('/support-end')->assertOk();
+
+    $this->support->delete();
+    expect(SupportSession::query()->sole())->operator_id->toBeNull()->user_id->toBe($this->owner->id)->end_reason->toBe('ended');
+});

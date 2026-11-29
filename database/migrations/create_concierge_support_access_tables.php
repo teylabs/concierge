@@ -34,7 +34,8 @@ return new class extends Migration
             $table->id();
             $table->foreignId('support_grant_id')->constrained('support_grants')->cascadeOnDelete();
             $table->foreignId('workspace_id')->constrained($workspaces)->cascadeOnDelete();
-            $table->foreignId('operator_id')->constrained($users)->cascadeOnDelete();
+            // Kept when the support person's account is deleted: the record outlives them.
+            $table->foreignId('operator_id')->nullable()->constrained($users)->nullOnDelete();
             $table->foreignId('user_id')->constrained($users)->cascadeOnDelete();
             $table->timestamp('started_at');
             $table->timestamp('ended_at')->nullable();

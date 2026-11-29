@@ -3,6 +3,7 @@
 namespace Tey\Concierge;
 
 use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Validated;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -50,6 +51,7 @@ use Tey\Concierge\Http\Middleware\RequireScopedAccess;
 use Tey\Concierge\Install\AppInspector;
 use Tey\Concierge\Kit\KitMembershipSource;
 use Tey\Concierge\Kit\KitWorkspaceContext;
+use Tey\Concierge\Listeners\EndSupportSessionOnLogout;
 use Tey\Concierge\Listeners\RefuseDeactivatedUser;
 use Tey\Concierge\Listeners\VerifyEmailOnPasswordReset;
 use Tey\Concierge\LocalAuth\LocalAuthServiceProvider;
@@ -319,6 +321,7 @@ class ConciergeServiceProvider extends PackageServiceProvider
             }
         });
         $router->aliasMiddleware('concierge.unsupported', RefuseDuringSupportSession::class);
+        Event::listen(Logout::class, EndSupportSessionOnLogout::class);
 
         if (! Gate::has(SupportSessions::ability())) {
             Gate::define(SupportSessions::ability(), fn ($user) => $user instanceof Member && PlatformOwners::listed($user));
