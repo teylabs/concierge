@@ -2,6 +2,31 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## [0.13.0] - 2026-11-29
+
+Support sessions: a workspace owner can let support sign in as them for a set time, and every such sign-in is recorded. Off by default; workspace mode only.
+
+- `features.support_access` (default `false`) and a `support_access` config block: `ability` (`concierge.support`, falling back to `tenant_invitations.platform_owners`), `default_minutes` 60, `max_minutes` 240, `end_url`.
+- New migration, registered only when the feature is on: `support_grants` (the owner's window) and `support_sessions` (operator, user, start, end, end reason).
+- Actions: `AllowSupportAccess` (owner only, replaces any open grant), `RevokeSupportAccess` (ends live sessions as `revoked`), `StartSupportSession` (needs the ability, an open grant, a different person and an active account; signs in as the owner and regenerates the session) and `EndSupportSession` (signs the operator back in). Signing out ends a session as `signed_out`.
+- Events, dispatched after commit with plain values: `SupportAccessAllowed`, `SupportAccessRevoked`, `SupportSessionStarted`, `SupportSessionEnded`.
+- `GuardSupportSession` on the web group ends an expired or revoked session and redirects to `end_url` (409 for JSON). Stateful API groups need it added too.
+- `concierge.unsupported` middleware returns 403 during a session; put it on the app's password, two-factor, email, token and OAuth routes.
+- A support session is never recently authenticated, so ownership transfer and other confirmed steps are refused.
+- App-wide mode with the feature on fails at boot with `UnsupportedConfiguration`.
+
+No routes or pages ship. The app adds the owner's switch, the operator's start button and a banner from `SupportSessions::current()`.
+
+### Consent fix found in review
+
+An earlier draft let a support session invite the operator's own email into the owner's workspace and keep access after the grant ended. Now every action that changes who has access refuses during a session with `in_support_session`: invitations (invite, resend, copy link, accept, revoke), roles, suspend, reinstate, remove, ownership transfer, and user update, deactivate and restore. A test fails if a new access-changing action skips the guard. A session covers every workspace the owner belongs to.
+
+### Upgrading
+
+Nothing changes unless you set `features.support_access` to `true`. Then run `php artisan migrate` and add the owner and operator screens.
+
+Verified: full suite 898 passed (SQLite) and 906 passed (PostgreSQL 18); PHPStan and Pint clean; CI green on the merge commit, including the fresh `concierge:install` on the Vue starter kit.
+
 ## [0.12.1] - 2026-11-27
 
 Locks::memberships() now eager-loads each membership's user, so TransferOwnership reading the recipient's email no longer lazy-loads. Apps with Model::preventLazyLoading() threw LazyLoadingViolationException on every transfer.
