@@ -39,6 +39,10 @@ it('reads owner emails from the environment, trimming whitespace and dropping bl
 });
 
 it('publishes only the config file and the package migrations', function () {
+    // Providers keep what they publish in a static list, so another test that registered concierge with more features on must not leak in.
+    (fn () => static::$publishes = static::$publishGroups = [])->bindTo(null, ServiceProvider::class)();
+    app()->register(ConciergeServiceProvider::class, force: true);
+
     $published = collect(ServiceProvider::pathsToPublish(ConciergeServiceProvider::class))
         ->keys()
         ->map(fn (string $from) => basename($from))
