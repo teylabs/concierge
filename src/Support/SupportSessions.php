@@ -3,6 +3,7 @@
 namespace Tey\Concierge\Support;
 
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Support\Facades\Gate;
 use Tey\Concierge\Contracts\Member;
 use Tey\Concierge\Models\SupportSession;
@@ -31,6 +32,17 @@ final class SupportSessions
     {
         if (! self::allows($actor)) {
             throw new AuthorizationException(__('Only support may start a support session.'), 'not_support');
+        }
+    }
+
+    /**
+     * Refuses an action that changes who has access, or to what, while a support session runs. Support acts as the owner only for as long as the
+     * owner allowed: an invitation, a role, a restored account or a changed email would outlive the grant, so none of them happen in a session.
+     */
+    public static function refuseAccessChanges(): void
+    {
+        if (self::current() !== null) {
+            Response::deny(__('A support session can\'t change who has access. End the session to do that as yourself.'), 'in_support_session')->authorize();
         }
     }
 

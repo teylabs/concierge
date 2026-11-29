@@ -17,6 +17,7 @@ use Tey\Concierge\Models\MembershipScope;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\InvitationRules;
 use Tey\Concierge\Support\ManagedMembership;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * Takes one record away from a membership, at once: the scope is revoked,
@@ -33,6 +34,7 @@ class RevokeScope
 
     public function handle(Member $actor, MembershipScope $scope): MembershipScope
     {
+        SupportSessions::refuseAccessChanges();
         ConciergeModels::assertWorkspaces('scoped invitations reach one record in a workspace, and app-wide mode has none');
 
         $membership = ConciergeModels::membership()::query()->findOrFail($scope->membership_id);

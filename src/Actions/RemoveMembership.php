@@ -12,6 +12,7 @@ use Tey\Concierge\Events\MembershipRemoved;
 use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Support\ManagedMembership;
 use Tey\Concierge\Support\MembershipScopes;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * Ends membership in one workspace only. The user row, authored content and
@@ -25,6 +26,8 @@ class RemoveMembership
 
     public function handle(Member $actor, Membership $membership): Membership
     {
+        SupportSessions::refuseAccessChanges();
+
         return ManagedMembership::mutate($membership, function (Workspace $workspace, Membership $membership) use ($actor) {
             $this->policy->authorizeManagement($actor, $workspace, $membership)->authorize();
 

@@ -11,6 +11,7 @@ use Tey\Concierge\Support\AppScope;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\ManagedAccount;
 use Tey\Concierge\Support\Roles;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * Makes a user an app-wide owner: adds the owner role, keeping any other roles,
@@ -26,6 +27,7 @@ class EstablishOwner
 
     public function handle(Member $user): Account
     {
+        SupportSessions::refuseAccessChanges();
         ConciergeModels::assertAppWide('use EstablishWorkspace');
         ConciergeModels::assertModeSupported();
 

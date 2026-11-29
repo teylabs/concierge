@@ -13,6 +13,7 @@ use Tey\Concierge\Exceptions\UnsupportedConfiguration;
 use Tey\Concierge\Models\Account;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\ManagedAccount;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * Edits another user's name and email in app-wide mode: what UserPage submits.
@@ -37,6 +38,7 @@ class UpdateUser
 
     public function handle(Member $actor, Member $user, ?string $name = null, ?string $email = null): Member
     {
+        SupportSessions::refuseAccessChanges();
         ConciergeModels::assertAppWide("UpdateUser is app-wide only; update the user model directly, or set 'mode' => 'app' in config/concierge.php");
 
         if (! $user instanceof Model) {

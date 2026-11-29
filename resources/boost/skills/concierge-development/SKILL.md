@@ -71,7 +71,9 @@ With `'features' => ['support_access' => true]` (workspace mode only), a workspa
 - `AllowSupportAccess` (the owner, for `support_access.default_minutes`, at most `max_minutes`) and `RevokeSupportAccess` open and close the window; revoking ends any live session.
 - `StartSupportSession` signs someone with the `concierge.support` ability in as that owner; the ability falls back to the platform owners list. `EndSupportSession` signs them back in as themselves.
 - Every web request in a session is checked, and an expired or revoked session ends and goes to `support_access.end_url`. A session is never recently authenticated, so ownership transfers and other confirmed steps are refused.
-- Put `concierge.unsupported` on routes support must never use, such as password, two-factor, email and token changes.
+- During a session every concierge action that changes who has access (invitations, roles, members, ownership, users) refuses with `in_support_session`; call `SupportSessions::refuseAccessChanges()` first in any new one.
+- Put `concierge.unsupported` on the app's routes support must never use, such as password, two-factor, email, API token and OAuth client changes.
+- A session signs support in as the owner across all of the owner's workspaces. The guard runs on the `web` group; add `GuardSupportSession` to a stateful API group too.
 - Read the live session with `Tey\Concierge\Support\SupportSessions::current()`, for a banner or to mark audit lines as done by support.
 
 ## Routes, controllers and policies

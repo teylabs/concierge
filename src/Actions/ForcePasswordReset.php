@@ -26,6 +26,7 @@ use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Support\ForcedPasswordReset;
 use Tey\Concierge\Support\ManagedAccount;
 use Tey\Concierge\Support\ManagedMembership;
+use Tey\Concierge\Support\SupportSessions;
 use Tey\Concierge\Support\UserSessions;
 
 /**
@@ -66,6 +67,7 @@ class ForcePasswordReset
      */
     public function handle(Member $actor, Membership|Member $target, bool $resetTwoFactor = false): ForcedPasswordReset
     {
+        SupportSessions::refuseAccessChanges();
         if ($target instanceof Membership) {
             return ManagedMembership::mutate($target, function (Workspace $workspace, Membership $membership) use ($actor, $resetTwoFactor) {
                 $this->policy->authorizeManagement($actor, $workspace, $membership)->authorize();

@@ -6,10 +6,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use Tey\Concierge\Actions\EndSupportSession;
+use Tey\Concierge\Actions\InviteMember;
 use Tey\Concierge\Actions\StartSupportSession;
 use Tey\Concierge\Actions\TransferOwnership;
 use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Models\SupportGrant;
+use Tey\Concierge\Support\ConciergeModels;
+use Tey\Concierge\Support\GrantSet;
 use Tey\Concierge\Tests\TestCase;
 
 /**
@@ -45,6 +48,11 @@ class SupportAccessTestCase extends TestCase
                 TransferOwnership::run($request->user(), Membership::query()->findOrFail($membership));
 
                 return response('transferred');
+            });
+            Route::post('/invite/{workspace}', function (Request $request, int $workspace) {
+                InviteMember::run($request->user(), ConciergeModels::workspace()::query()->findOrFail($workspace), (string) $request->input('email'), new GrantSet(['admin']));
+
+                return response('invited');
             });
             Route::put('/password', fn () => response('changed'))->middleware('concierge.unsupported');
             Route::get('/two-factor', fn () => response('two-factor'))->middleware('password.confirm');

@@ -12,6 +12,7 @@ use Tey\Concierge\Events\OwnershipTransferred;
 use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Support\Locks;
 use Tey\Concierge\Support\Roles;
+use Tey\Concierge\Support\SupportSessions;
 
 class TransferOwnership
 {
@@ -21,6 +22,8 @@ class TransferOwnership
 
     public function handle(Member $actor, Membership $recipient): Membership
     {
+        SupportSessions::refuseAccessChanges();
+
         return DB::transaction(function () use ($actor, $recipient) {
             $workspace = Locks::workspace($recipient->workspace_id);
             $ownership = Locks::ownership($workspace->getKey());

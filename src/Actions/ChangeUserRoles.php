@@ -11,6 +11,7 @@ use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\GrantSet;
 use Tey\Concierge\Support\ManagedAccount;
 use Tey\Concierge\Support\Roles;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * App-wide mode's ChangeMemberRoles. Granting the owner role is how
@@ -24,6 +25,7 @@ class ChangeUserRoles
 
     public function handle(Member $actor, Member $user, GrantSet $grants): Account
     {
+        SupportSessions::refuseAccessChanges();
         ConciergeModels::assertAppWide('use ChangeMemberRoles');
 
         return ManagedAccount::mutate($actor, $user, function (Account $actorAccount, ?Account $account) use ($actor, $user, $grants) {

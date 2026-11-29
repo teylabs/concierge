@@ -11,6 +11,7 @@ use Tey\Concierge\Events\TenantInvitationRevoked;
 use Tey\Concierge\Models\TenantInvitation;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\PlatformOwners;
+use Tey\Concierge\Support\SupportSessions;
 
 class RevokeTenantInvitation
 {
@@ -18,6 +19,7 @@ class RevokeTenantInvitation
 
     public function handle(Member $actor, TenantInvitation $invitation): TenantInvitation
     {
+        SupportSessions::refuseAccessChanges();
         PlatformOwners::authorize($actor);
 
         return DB::transaction(function () use ($actor, $invitation) {

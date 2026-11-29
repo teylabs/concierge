@@ -18,6 +18,7 @@ use Tey\Concierge\Exceptions\UnsupportedConfiguration;
 use Tey\Concierge\Models\TenantInvitation;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\InvitationRules;
+use Tey\Concierge\Support\SupportSessions;
 use Tey\Concierge\Support\TenantAcceptance;
 
 /**
@@ -34,6 +35,7 @@ class AcceptTenantInvitation
 
     public function handle(Member $user, #[SensitiveParameter] string $token): TenantAcceptance
     {
+        SupportSessions::refuseAccessChanges();
         $hash = TenantInvitation::hashToken($token);
 
         $id = ConciergeModels::tenantInvitation()::query()->where('token_hash', $hash)->value('id')

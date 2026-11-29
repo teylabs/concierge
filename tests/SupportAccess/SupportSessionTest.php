@@ -9,6 +9,7 @@ use Tey\Concierge\Contracts\RecentAuthentication;
 use Tey\Concierge\Enums\AccountStatus;
 use Tey\Concierge\Events\SupportSessionEnded;
 use Tey\Concierge\Events\SupportSessionStarted;
+use Tey\Concierge\Models\Invitation;
 use Tey\Concierge\Models\SupportSession;
 
 function support_denied(string $code): Closure
@@ -143,4 +144,31 @@ it('keeps the record of a session after the support person\'s account is deleted
 
     $this->support->delete();
     expect(SupportSession::query()->sole())->operator_id->toBeNull()->user_id->toBe($this->owner->id)->end_reason->toBe('ended');
+});
+
+it('refuses support inviting its own email during a session, so no access outlives the grant', function () {
+    $invitations = Invitation::query()->count();
+    $grant = AllowSupportAccess::run($this->owner, $this->workspace);
+    $this->actingAs($this->support)->post('/support/'.$grant->id)->assertOk();
+
+    // Signed in as the owner, support invites itself as admin: refused, and nothing is left to accept later.
+    $this->post('/invite/'.$this->workspace->id, ['email' => 'platform@example.test'])->assertForbidden();
+    $this->post('/invite/'.$this->workspace->id, ['email' => 'platform+alias@example.test'])->assertForbidden();
+    expect(Invitation::query()->count())->toBe($invitations);
+
+    // The owner, signed in as themselves, still invites.
+    $this->post('/support-end')->assertOk();
+    $this->actingAs($this->owner)->post('/invite/'.$this->workspace->id, ['email' => 'new@example.test'])->assertOk();
+    expect(Invitation::query()->count())->toBe($invitations + 1);
+});
+
+it('guards every action that changes who has access, or to what', function () {
+    // Reads, role sync, and support's own start, end, allow and revoke decide for themselves.
+    $exempt = ['InspectInvitation', 'InspectTenantInvitation', 'SyncRoleDefinitions', 'AllowSupportAccess', 'RevokeSupportAccess', 'StartSupportSession', 'EndSupportSession'];
+    $unguarded = collect(glob(dirname(__DIR__, 2).'/src/Actions/*.php'))
+        ->reject(fn (string $file) => in_array(basename($file, '.php'), $exempt, true))
+        ->reject(fn (string $file) => str_contains((string) file_get_contents($file), 'SupportSessions::refuseAccessChanges()'))
+        ->map(fn (string $file) => basename($file, '.php'))->values()->all();
+
+    expect($unguarded)->toBe([], 'Call SupportSessions::refuseAccessChanges() first in: '.implode(', ', $unguarded));
 });

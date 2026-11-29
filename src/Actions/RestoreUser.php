@@ -10,6 +10,7 @@ use Tey\Concierge\Enums\AccountStatus;
 use Tey\Concierge\Events\UserRestored;
 use Tey\Concierge\Models\Account;
 use Tey\Concierge\Support\ManagedAccount;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * Reverses DeactivateUser: sign-in works again, the roles are as the user left
@@ -24,6 +25,8 @@ class RestoreUser
 
     public function handle(Member $actor, Member $user): Account
     {
+        SupportSessions::refuseAccessChanges();
+
         return ManagedAccount::mutate($actor, $user, function (Account $actorAccount, ?Account $account) use ($actor, $user) {
             /** @var Account $account */
             $this->authorize($actor, $user, $account);

@@ -14,6 +14,7 @@ use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\Locks;
 use Tey\Concierge\Support\Roles;
+use Tey\Concierge\Support\SupportSessions;
 
 class EstablishWorkspace
 {
@@ -23,6 +24,7 @@ class EstablishWorkspace
 
     public function handle(Workspace $workspace, Member $owner): Membership
     {
+        SupportSessions::refuseAccessChanges();
         ConciergeModels::assertWorkspaces('use EstablishOwner');
         Locks::assertManaged($workspace);
         ConciergeModels::assertModeSupported();

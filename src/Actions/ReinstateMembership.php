@@ -11,6 +11,7 @@ use Tey\Concierge\Enums\MembershipStatus;
 use Tey\Concierge\Events\MembershipReinstated;
 use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Support\ManagedMembership;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * Restores access with the roles the member already held; the actor must
@@ -24,6 +25,8 @@ class ReinstateMembership
 
     public function handle(Member $actor, Membership $membership): Membership
     {
+        SupportSessions::refuseAccessChanges();
+
         return ManagedMembership::mutate($membership, function (Workspace $workspace, Membership $membership) use ($actor) {
             $this->policy->authorizeManagement($actor, $workspace, $membership)->authorize();
 

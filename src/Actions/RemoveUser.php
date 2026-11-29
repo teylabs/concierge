@@ -11,6 +11,7 @@ use Tey\Concierge\Exceptions\UnsupportedConfiguration;
 use Tey\Concierge\Models\Account;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\ManagedAccount;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * App-wide mode's RemoveMembership. With no workspace to leave, removal is
@@ -27,6 +28,7 @@ class RemoveUser
 
     public function handle(Member $actor, Member $user): Member
     {
+        SupportSessions::refuseAccessChanges();
         ConciergeModels::assertAppWide('use RemoveMembership');
 
         if (! $user instanceof Model) {

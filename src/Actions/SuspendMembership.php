@@ -11,6 +11,7 @@ use Tey\Concierge\Enums\MembershipStatus;
 use Tey\Concierge\Events\MembershipSuspended;
 use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Support\ManagedMembership;
+use Tey\Concierge\Support\SupportSessions;
 
 class SuspendMembership
 {
@@ -20,6 +21,8 @@ class SuspendMembership
 
     public function handle(Member $actor, Membership $membership, ?string $reason = null): Membership
     {
+        SupportSessions::refuseAccessChanges();
+
         return ManagedMembership::mutate($membership, function (Workspace $workspace, Membership $membership) use ($actor, $reason) {
             $this->policy->authorizeManagement($actor, $workspace, $membership)->authorize();
 

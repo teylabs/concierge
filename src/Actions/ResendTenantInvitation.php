@@ -14,6 +14,7 @@ use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\InvitationTokens;
 use Tey\Concierge\Support\IssuedTenantInvitation;
 use Tey\Concierge\Support\PlatformOwners;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * Rotates the token (old links die) and renews expiry. A lapsed-but-unaccepted
@@ -25,6 +26,7 @@ class ResendTenantInvitation
 
     public function handle(Member $actor, TenantInvitation $invitation): IssuedTenantInvitation
     {
+        SupportSessions::refuseAccessChanges();
         PlatformOwners::authorize($actor);
 
         return DB::transaction(function () use ($actor, $invitation) {

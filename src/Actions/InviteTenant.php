@@ -15,6 +15,7 @@ use Tey\Concierge\Support\InvitationRules;
 use Tey\Concierge\Support\InvitationTokens;
 use Tey\Concierge\Support\IssuedTenantInvitation;
 use Tey\Concierge\Support\PlatformOwners;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * A platform owner invites an email; accepting provisions that person's own workspace.
@@ -25,6 +26,7 @@ class InviteTenant
 
     public function handle(Member $actor, string $email): IssuedTenantInvitation
     {
+        SupportSessions::refuseAccessChanges();
         PlatformOwners::authorize($actor);
 
         $email = InvitationRules::normalizeEmail($email);
