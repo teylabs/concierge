@@ -19,6 +19,7 @@ it('creates only the tables app-wide mode uses', function () {
         ->and(Schema::hasTable('memberships'))->toBeFalse()
         ->and(Schema::hasTable('ownerships'))->toBeFalse()
         ->and(Schema::hasTable('owner_invitations'))->toBeFalse()
+        ->and(Schema::hasTable('support_grants'))->toBeFalse()
         ->and(Schema::hasColumn('roles', 'workspace_id'))->toBeFalse()
         ->and(Schema::hasColumn('model_has_roles', 'workspace_id'))->toBeFalse();
 
@@ -63,6 +64,11 @@ it('requires Spatie teams off and refuses tenant invitations at boot', function 
 
     expect(fn () => app()->register(ConciergeServiceProvider::class, force: true))
         ->toThrow(UnsupportedConfiguration::class, "concierge.features.tenant_invitations needs concierge.mode = 'workspaces'; the mode is 'app'. Set 'features.tenant_invitations' => false or 'mode' => 'workspaces' in config/concierge.php.");
+    config()->set('concierge.features.tenant_invitations', false);
+    config()->set('concierge.features.support_access', true);
+
+    expect(fn () => app()->register(ConciergeServiceProvider::class, force: true))
+        ->toThrow(UnsupportedConfiguration::class, "concierge.features.support_access needs concierge.mode = 'workspaces'; the mode is 'app'. Set 'features.support_access' => false or 'mode' => 'workspaces' in config/concierge.php.");
 });
 
 it('syncs plain global roles with no team column', function () {

@@ -31,6 +31,7 @@ use Tey\Concierge\Tests\Setup\InstallTestCase;
 use Tey\Concierge\Tests\Setup\LateSetupTestCase;
 use Tey\Concierge\Tests\Setup\NotSetUpTestCase;
 use Tey\Concierge\Tests\Standalone\StandaloneTestCase;
+use Tey\Concierge\Tests\SupportAccess\SupportAccessTestCase;
 use Tey\Concierge\Tests\TenantOff\TenantInvitationsOffTestCase;
 use Tey\Concierge\Tests\TestCase;
 use Workbench\App\Models\User;
@@ -49,6 +50,7 @@ uses(RoutesTestCase::class, RefreshDatabase::class)->in('Routes/MemberRoutesTest
 uses(KitRoutesTestCase::class, RefreshDatabase::class)->in('Routes/KitRoutesTest.php');
 uses(AppModeRoutesTestCase::class, DatabaseMigrations::class)->in('Routes/AppModeRoutesTest.php');
 uses(ImportTestCase::class, RefreshDatabase::class)->in('Import');
+uses(SupportAccessTestCase::class, RefreshDatabase::class)->in('SupportAccess');
 uses(RefreshDatabase::class)->in('Feature');
 uses(TestCase::class, RefreshDatabase::class)->in('Boost');
 // No RefreshDatabase: on a shared PostgreSQL database whichever class migrates first decides the

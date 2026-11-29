@@ -64,6 +64,16 @@ With concierge's routes off, invitations are emailed only when the app sets `Con
 - `concierge.active` refuses deactivated accounts; `concierge.scoped` allows a scoped guest only on their records.
 - The current workspace comes from the bound `WorkspaceContext`: the current Spatie team on concierge's engine, or `{current_team}` / `current_team_id` on the kit engine.
 
+## Support sessions
+
+With `'features' => ['support_access' => true]` (workspace mode only), a workspace owner can let support sign in as them for a while, and each sign-in is recorded.
+
+- `AllowSupportAccess` (the owner, for `support_access.default_minutes`, at most `max_minutes`) and `RevokeSupportAccess` open and close the window; revoking ends any live session.
+- `StartSupportSession` signs someone with the `concierge.support` ability in as that owner; the ability falls back to the platform owners list. `EndSupportSession` signs them back in as themselves.
+- Every web request in a session is checked, and an expired or revoked session ends and goes to `support_access.end_url`. A session is never recently authenticated, so ownership transfers and other confirmed steps are refused.
+- Put `concierge.unsupported` on routes support must never use, such as password, two-factor, email and token changes.
+- Read the live session with `Tey\Concierge\Support\SupportSessions::current()`, for a banner or to mark audit lines as done by support.
+
 ## Routes, controllers and policies
 
 Apps set up by `concierge:install` get concierge's own routes (`'routes' => ['enabled' => true]`), named `concierge.*`: the members list, invite, member page, role changes, suspend, reinstate, remove, transfer ownership, resend and revoke, and the invitation page with accept and switch account. Prefer them over writing your own. Apps set up before 0.10 have no `routes` key and keep them off. App-wide mode gets only the invitation routes, and the kit engine none.
@@ -81,7 +91,7 @@ Apps set up by `concierge:install` get concierge's own routes (`'routes' => ['en
 
 ## Events
 
-Listen to the events in `Tey\Concierge\Events` rather than polling tables. They are dispatched after the transaction commits and carry ids and plain values: `MemberInvited`, `InvitationAccepted`, `InvitationResent`, `InvitationRevoked`, `InvitationLinkCopied`, `MemberRolesChanged`, `MembershipSuspended`, `MembershipReinstated`, `MembershipRemoved`, `OwnershipTransferred`, `OwnerEstablished`, `WorkspaceEstablished`, `ScopeAccepted`, `ScopeRevoked`, `UserInvited`, `UserRolesChanged`, `UserRemoved`, `UserUpdated`, `UserDeactivated`, `UserRestored`, `PasswordResetForced`, `TenantInvited`, `TenantInvitationAccepted`, `TenantInvitationResent` and `TenantInvitationRevoked`.
+Listen to the events in `Tey\Concierge\Events` rather than polling tables. They are dispatched after the transaction commits and carry ids and plain values: `MemberInvited`, `InvitationAccepted`, `InvitationResent`, `InvitationRevoked`, `InvitationLinkCopied`, `MemberRolesChanged`, `MembershipSuspended`, `MembershipReinstated`, `MembershipRemoved`, `OwnershipTransferred`, `OwnerEstablished`, `WorkspaceEstablished`, `ScopeAccepted`, `ScopeRevoked`, `UserInvited`, `UserRolesChanged`, `UserRemoved`, `UserUpdated`, `UserDeactivated`, `UserRestored`, `PasswordResetForced`, `TenantInvited`, `TenantInvitationAccepted`, `TenantInvitationResent`, `TenantInvitationRevoked`, `SupportAccessAllowed`, `SupportAccessRevoked`, `SupportSessionStarted` and `SupportSessionEnded`.
 
 ## Moving to workspaces
 

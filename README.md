@@ -68,6 +68,7 @@ Until `config/concierge.php` exists, concierge registers nothing: no migrations,
 | --- | --- | --- |
 | [Membership](https://concierge.teylabs.com/features/membership) | `features.membership` | `true` |
 | [Tenant invitations](https://concierge.teylabs.com/features/tenant-invitations) | `features.tenant_invitations` | `false` |
+| [Support sessions](#support-sessions) | `features.support_access` | `false` |
 | [Local login](https://concierge.teylabs.com/features/local-login) | `local_login.enabled` | `false` |
 
 Until your app has its own `config/concierge.php`, concierge registers nothing: no migrations, routes, middleware, listeners or commands, so `php artisan migrate` creates no concierge tables. `php artisan about` shows whether it is set up. Set `'setup' => false` in it to keep concierge unregistered anyway. `'setup' => true`, set by the app or by another package while it registers, turns it on without the file.
@@ -365,6 +366,10 @@ Scoped guests are left out of the members index and `MembershipSource::members()
 ### Tenant Invitations
 
 For an invite-only app: a platform owner invites an email, and accepting creates that person's own workspace, which they own. It is off by default and ships no routes; your app provides the workspace factory, the link and the register-or-sign-in pages. See [Tenant invitations](https://concierge.teylabs.com/features/tenant-invitations).
+
+### Support Sessions
+
+For support that needs to see what an owner sees. In workspace mode, with `features.support_access` on, the owner allows support access for a set time (`AllowSupportAccess`), and someone with the `concierge.support` ability signs in as them (`StartSupportSession`) until they end it, the owner revokes it (`RevokeSupportAccess`) or the time runs out. Every session is recorded in `support_sessions` with who, as whom and why it ended. A session is never recently authenticated, so confirmed steps such as transferring ownership are refused; put the `concierge.unsupported` middleware on routes support must never use, such as password, two-factor and token changes. The ability falls back to `tenant_invitations.platform_owners`; define it yourself for your own operators. It ships no routes or pages: your app adds the owner's switch, the operator's start button and a banner from `SupportSessions::current()`.
 
 ### Existing Teams
 

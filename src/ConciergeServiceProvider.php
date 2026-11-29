@@ -6,8 +6,10 @@ use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Validated;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Console\AboutCommand;
+use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Event;
@@ -41,6 +43,8 @@ use Tey\Concierge\Http\Abilities;
 use Tey\Concierge\Http\ConciergeRoutes;
 use Tey\Concierge\Http\InertiaPageResponder;
 use Tey\Concierge\Http\Middleware\EnsureAccountActive;
+use Tey\Concierge\Http\Middleware\GuardSupportSession;
+use Tey\Concierge\Http\Middleware\RefuseDuringSupportSession;
 use Tey\Concierge\Http\Middleware\RequireActiveMembership;
 use Tey\Concierge\Http\Middleware\RequireScopedAccess;
 use Tey\Concierge\Install\AppInspector;
@@ -63,6 +67,8 @@ use Tey\Concierge\Support\PermissionWorkspaceContext;
 use Tey\Concierge\Support\PlatformOwners;
 use Tey\Concierge\Support\RequestMemo;
 use Tey\Concierge\Support\SessionRecentAuthentication;
+use Tey\Concierge\Support\SupportAwareRecentAuthentication;
+use Tey\Concierge\Support\SupportSessions;
 use Tey\Concierge\Support\UserDeletionGuard;
 
 class ConciergeServiceProvider extends PackageServiceProvider
@@ -114,6 +120,10 @@ class ConciergeServiceProvider extends PackageServiceProvider
             $package->hasMigrations(['create_concierge_tenant_invitations_table', 'update_concierge_tenant_invitations_to_owner_invitations']);
         }
 
+        if (static::supportAccessEnabled()) {
+            $package->hasMigrations(['create_concierge_support_access_tables']);
+        }
+
         if (static::membershipEnabled()) {
             $package->runsMigrations();
         }
@@ -151,6 +161,15 @@ class ConciergeServiceProvider extends PackageServiceProvider
         return static::membershipEnabled() && config('concierge.features.tenant_invitations', false) === true;
     }
 
+    /**
+     * Support sessions are opt-in: no tables, middleware or Gate definition exist
+     * until the host sets concierge.features.support_access.
+     */
+    public static function supportAccessEnabled(): bool
+    {
+        return static::membershipEnabled() && config('concierge.features.support_access', false) === true;
+    }
+
     public function packageRegistered(): void
     {
         $this->app->bindIf(AppInspector::class, fn ($app) => new AppInspector($app->basePath(), $app->getNamespace().'Models\\'));
@@ -176,6 +195,12 @@ class ConciergeServiceProvider extends PackageServiceProvider
         $mode = Mode::configured();
 
         // Tenant invitations provision a workspace per invitee, so they need workspaces.
+        if ($mode === Mode::App && static::supportAccessEnabled()) {
+            throw new UnsupportedConfiguration(
+                "concierge.features.support_access needs concierge.mode = 'workspaces'; the mode is 'app'. Set 'features.support_access' => false or 'mode' => 'workspaces' in config/concierge.php."
+            );
+        }
+
         if ($mode === Mode::App && static::tenantInvitationsEnabled()) {
             throw new UnsupportedConfiguration(
                 "concierge.features.tenant_invitations needs concierge.mode = 'workspaces'; the mode is 'app'. Set 'features.tenant_invitations' => false or 'mode' => 'workspaces' in config/concierge.php."
@@ -189,6 +214,10 @@ class ConciergeServiceProvider extends PackageServiceProvider
         $this->app->bindIf(ScopedAccess::class, MembershipScopedAccess::class);
         $this->app->bindIf(AccountPolicy::class, ConfiguredAccountPolicy::class);
         $this->app->bindIf(RecentAuthentication::class, SessionRecentAuthentication::class);
+        if (static::supportAccessEnabled()) {
+            // Whatever the host binds, a support session never counts as recently authenticated.
+            $this->app->extend(RecentAuthentication::class, fn (RecentAuthentication $inner) => $inner instanceof SupportAwareRecentAuthentication ? $inner : new SupportAwareRecentAuthentication($inner));
+        }
         $this->app->bindIf(AccountGuard::class, OpenAccountGuard::class);
         $this->app->bindIf(PageResponder::class, InertiaPageResponder::class);
     }
@@ -257,6 +286,10 @@ class ConciergeServiceProvider extends PackageServiceProvider
             $this->bootTenantInvitations();
         }
 
+        if (static::supportAccessEnabled()) {
+            $this->bootSupportAccess();
+        }
+
         ConciergeFrontend::register($this->app->basePath());
 
         // Off unless the app's config says so; concierge:install writes it.
@@ -268,6 +301,27 @@ class ConciergeServiceProvider extends PackageServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([DeactivateUserCommand::class, ImportMembersCommand::class, InstallCommand::class, InviteCommand::class, OwnersCommand::class, PagesCommand::class, RestoreUserCommand::class, RolesCommand::class, SyncRolesCommand::class]);
             ConciergeScaffolds::register();
+        }
+    }
+
+    /**
+     * The guard runs on every web request; concierge.unsupported is for the host's
+     * routes support must not use. The ability falls back to the platform owners list.
+     */
+    protected function bootSupportAccess(): void
+    {
+        $router = $this->app->make(Router::class);
+        // Through the HTTP kernel when there is one, which syncs its groups to the router and would drop a push made on the router alone.
+        $router->pushMiddlewareToGroup('web', GuardSupportSession::class);
+        $this->callAfterResolving(HttpKernel::class, function (HttpKernel $kernel): void {
+            if ($kernel instanceof Kernel) {
+                $kernel->appendMiddlewareToGroup('web', GuardSupportSession::class);
+            }
+        });
+        $router->aliasMiddleware('concierge.unsupported', RefuseDuringSupportSession::class);
+
+        if (! Gate::has(SupportSessions::ability())) {
+            Gate::define(SupportSessions::ability(), fn ($user) => $user instanceof Member && PlatformOwners::listed($user));
         }
     }
 
