@@ -349,3 +349,20 @@ it('treats a member the host scope hides as not found on their own row', functio
         ->and(app(MembersIndex::class)->scopeMembersUsing($hideAna)->row($this->owner, $boMembership)->user->name)->toBe('Bo')
         ->and(app(MembersIndex::class)->row($this->owner, $anaMembership)->user->name)->toBe('Ana');
 });
+
+it('tells a failed delivery from a sent and an unsent one, by which came last', function () {
+    $state = fn () => array_column(members_index($this->owner, $this->workspace, ['tab' => 'invitations'])['invitations'], 'deliveryState', 'email');
+    $cy = ConciergeModels::invitation()::query()->where('email', 'cy@example.test')->firstOrFail();
+
+    $cy->forceFill(['last_sent_at' => null, 'send_failed_at' => null])->save();
+    expect($state()['cy@example.test'])->toBe('not_sent');
+
+    $cy->forceFill(['send_failed_at' => now()])->save();
+    expect($state()['cy@example.test'])->toBe('failed');
+
+    $cy->forceFill(['last_sent_at' => now()->addMinute()])->save();
+    expect($state()['cy@example.test'])->toBe('sent');
+
+    $cy->forceFill(['send_failed_at' => now()->addMinutes(2)])->save();
+    expect($state()['cy@example.test'])->toBe('failed');
+});

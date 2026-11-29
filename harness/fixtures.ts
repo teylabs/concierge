@@ -135,6 +135,7 @@ export const pending: InvitationRow = {
     status: 'pending',
     expiresAt: '2026-09-27T10:00:00Z',
     lastSentAt: '2026-09-20T10:00:00Z',
+    deliveryState: 'sent',
     invitedBy: 'Jasper Tey',
     hasActions: true,
     links: {
@@ -152,6 +153,7 @@ export const expired: InvitationRow = {
     status: 'expired',
     expiresAt: '2026-09-10T10:00:00Z',
     lastSentAt: null,
+    deliveryState: 'not_sent',
     invitedBy: null,
     hasActions: true,
     links: {

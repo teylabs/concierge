@@ -12,6 +12,7 @@ use Tey\Concierge\Concierge;
 use Tey\Concierge\Models\Invitation;
 use Tey\Concierge\Notifications\InvitationNotification;
 use Tey\Concierge\Support\ConciergeModels;
+use Throwable;
 
 class DeliverInvitation implements ShouldBeEncrypted, ShouldQueue
 {
@@ -58,6 +59,15 @@ class DeliverInvitation implements ShouldBeEncrypted, ShouldQueue
         ConciergeModels::invitation()::query()
             ->whereKey($invitation->getKey())
             ->where('generation', $this->generation)
-            ->increment('send_count', 1, ['last_sent_at' => now()]);
+            ->increment('send_count', 1, ['last_sent_at' => now(), 'send_failed_at' => null]);
+    }
+
+    /** Out of retries: the People page shows "Couldn't send" until a later send succeeds. A stale generation (resent or revoked since) is left alone. */
+    public function failed(?Throwable $exception = null): void
+    {
+        ConciergeModels::invitation()::query()
+            ->whereKey($this->invitationId)
+            ->where('generation', $this->generation)
+            ->update(['send_failed_at' => now()]);
     }
 }
