@@ -35,5 +35,5 @@ CI also runs the suite on PostgreSQL 18 and a clean consumer install (`npm run c
 - Commit as `Jasper Tey <jasper@teylabs.com>`, with imperative, sentence-case subjects (e.g. "Add app-wide user deactivation").
 - **No attribution of any kind:** no `Co-authored-by`, no agent thread IDs, no "Generated with" lines, no links to agent sessions, in commits, PR titles or PR bodies.
 - Open pull requests as **drafts**. Title them like a commit subject; the body says what changed, how it was verified, and `Closes #N`.
-- Never merge, push to `main`, tag or release. Maintainers do that.
+- Never merge, push to `main`, tag or release. Maintainers do that. The one exception is the project's designated lead agent, which maintains the package: for changes the owner has approved, it merges pull requests once every check is green and tags releases itself.
 - This is a public repository: never include secrets, local absolute paths, private app names or internal notes.
