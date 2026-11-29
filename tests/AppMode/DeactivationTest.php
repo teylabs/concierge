@@ -253,3 +253,30 @@ it('blocks a Sanctum token while deactivated without deleting it, and works agai
 
     $call()->assertOk();
 });
+
+it('reads the account once on a request through concierge.active and concierge.member', function () {
+    Route::middleware(['web', 'auth', 'concierge.active', 'concierge.member'])
+        ->get('/_members', fn () => app(Concierge::class)->account(auth()->user())->isActive() ? 'ok' : 'no');
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $this->actingAs($this->presenter)->get('/_members')->assertOk()->assertSee('ok');
+    $reads = collect(DB::getQueryLog())->pluck('query')->filter(fn (string $sql) => str_contains($sql, 'account_statuses'));
+    DB::disableQueryLog();
+
+    // Before 0.13.1 each of the two middleware and the page read it again.
+    expect($reads)->toHaveCount(1);
+});
+
+it('reads the account fresh after a deactivation in the same request', function () {
+    $concierge = app(Concierge::class);
+    expect($concierge->account($this->presenter)->isActive())->toBeTrue();
+
+    DeactivateUser::run($this->admin, $this->presenter);
+
+    expect($concierge->account($this->presenter)->isActive())->toBeFalse();
+
+    RestoreUser::run($this->admin, $this->presenter);
+
+    expect($concierge->account($this->presenter)->isActive())->toBeTrue();
+});

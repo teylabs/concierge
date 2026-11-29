@@ -48,12 +48,13 @@ class AppScope implements WorkspaceContext
 
     /**
      * The user's account row, or an unsaved active one when there is none:
-     * the users table is the roster and the row is only the overlay.
+     * the users table is the roster and the row is only the overlay. Read once
+     * per request; see RequestMemo for when it is forgotten.
      */
     public function account(Member $user): Account
     {
-        return ConciergeModels::account()::query()->find($user->getKey())
-            ?? ConciergeModels::account()::make(['user_id' => $user->getKey(), 'status' => AccountStatus::Active]);
+        return app(RequestMemo::class)->remember('concierge.account.'.$user->getKey(), fn () => ConciergeModels::account()::query()->find($user->getKey())
+            ?? ConciergeModels::account()::make(['user_id' => $user->getKey(), 'status' => AccountStatus::Active]));
     }
 
     /** @return list<string> */
