@@ -8,6 +8,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Support\Facades\Event;
 use Spatie\Permission\Support\Config;
+use Tey\Concierge\Enums\Mode;
 
 /**
  * Workspace and membership reads remembered for one request (or one queued
@@ -15,8 +16,8 @@ use Spatie\Permission\Support\Config;
  * it between requests; it never touches a cache store.
  *
  * Any write to a table these reads come from, and any rolled-back
- * transaction, forgets everything, so a read after a membership, ownership or
- * role change in the same request is always fresh.
+ * transaction, forgets everything, so a read after a membership, ownership,
+ * role or account change in the same request is always fresh.
  */
 final class RequestMemo
 {
@@ -112,7 +113,8 @@ final class RequestMemo
             (new (ConciergeModels::membership()))->getTable(),
             (new (ConciergeModels::ownership()))->getTable(),
             (new (ConciergeModels::membershipScope()))->getTable(),
-            (new (ConciergeModels::workspace()))->getTable(),
+            ...(Mode::configured() === Mode::Workspaces ? [(new (ConciergeModels::workspace()))->getTable()] : []),
+            (new (ConciergeModels::account()))->getTable(),
             ...array_map(fn (string $user) => (new $user)->getTable(), array_filter([
                 config('concierge.models.user'),
                 config('auth.providers.users.model'),
