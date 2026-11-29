@@ -2,6 +2,20 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## [0.13.1] - 2026-11-29
+
+Each account is now read once per request instead of once per check. `AppScope::account()`, which `Concierge::account()`, the `concierge.active` and `concierge.member` middleware and the account policies all use, remembers the account in `RequestMemo`. Any write to the accounts table, such as a deactivation or restore, forgets it in the same request, so the next read is fresh. Closes #164 and #165.
+
+Verified: a request through both middleware plus one `account()` call reads the accounts table once; it read it three times before. A second test reads the account before and after a deactivation and a restore in the same request, and goes stale if the table isn't watched. Full suite, PHPStan and Pint pass.
+
+### What's Changed
+
+* Let the designated lead agent merge and tag with owner approval by @jaspertey in https://github.com/teylabs/concierge/pull/175
+* Bump minimatch and vue-tsc by @dependabot[bot] in https://github.com/teylabs/concierge/pull/168
+* Read each account once per request by @jaspertey in https://github.com/teylabs/concierge/pull/176
+
+**Full Changelog**: https://github.com/teylabs/concierge/compare/v0.13.0...v0.13.1
+
 ## [0.13.0] - 2026-11-29
 
 Support sessions: a workspace owner can let support sign in as them for a set time, and every such sign-in is recorded. Off by default; workspace mode only.
