@@ -50,7 +50,8 @@ uses(RoutesTestCase::class, RefreshDatabase::class)->in('Routes/MemberRoutesTest
 uses(KitRoutesTestCase::class, RefreshDatabase::class)->in('Routes/KitRoutesTest.php');
 uses(AppModeRoutesTestCase::class, DatabaseMigrations::class)->in('Routes/AppModeRoutesTest.php');
 uses(ImportTestCase::class, RefreshDatabase::class)->in('Import');
-uses(SupportAccessTestCase::class, RefreshDatabase::class)->in('SupportAccess');
+// Support access adds its own tables, so DatabaseMigrations (see AppModeTestCase).
+uses(SupportAccessTestCase::class, DatabaseMigrations::class)->in('SupportAccess');
 uses(RefreshDatabase::class)->in('Feature');
 uses(TestCase::class, RefreshDatabase::class)->in('Boost');
 // No RefreshDatabase: on a shared PostgreSQL database whichever class migrates first decides the
