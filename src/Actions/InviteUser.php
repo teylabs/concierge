@@ -16,6 +16,7 @@ use Tey\Concierge\Support\InvitationRules;
 use Tey\Concierge\Support\InvitationTokens;
 use Tey\Concierge\Support\IssuedInvitation;
 use Tey\Concierge\Support\ManagedAccount;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * App-wide mode's InviteMember: invites an email into the app with roles. The
@@ -30,6 +31,8 @@ class InviteUser
 
     public function handle(Member $actor, string $email, GrantSet $grants): IssuedInvitation
     {
+        SupportSessions::refuseAccessChanges();
+
         return ManagedAccount::mutate($actor, null, function () use ($actor, $email, $grants) {
             $email = $this->check($actor, $email, $grants);
 

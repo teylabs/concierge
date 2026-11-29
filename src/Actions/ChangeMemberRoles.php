@@ -14,6 +14,7 @@ use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Support\GrantSet;
 use Tey\Concierge\Support\ManagedMembership;
 use Tey\Concierge\Support\Roles;
+use Tey\Concierge\Support\SupportSessions;
 
 class ChangeMemberRoles
 {
@@ -23,6 +24,8 @@ class ChangeMemberRoles
 
     public function handle(Member $actor, Membership $membership, GrantSet $grants): Membership
     {
+        SupportSessions::refuseAccessChanges();
+
         return ManagedMembership::mutate($membership, function (Workspace $workspace, Membership $membership) use ($actor, $grants) {
             $this->policy->authorizeGrant($actor, $workspace, $grants, $membership)->authorize();
 

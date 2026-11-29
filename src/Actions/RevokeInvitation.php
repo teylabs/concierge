@@ -14,6 +14,7 @@ use Tey\Concierge\Models\Invitation;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\Locks;
 use Tey\Concierge\Support\ManagedAccount;
+use Tey\Concierge\Support\SupportSessions;
 
 class RevokeInvitation
 {
@@ -23,6 +24,7 @@ class RevokeInvitation
 
     public function handle(Member $actor, Invitation $invitation): Invitation
     {
+        SupportSessions::refuseAccessChanges();
         $mutate = function () use ($actor, $invitation) {
             $workspace = $invitation->isAppWide() ? null : Locks::workspace($invitation->workspace_id);
             $invitation = ConciergeModels::invitation()::query()->whereKey($invitation->getKey())->lockForUpdate()->firstOrFail();

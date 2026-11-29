@@ -27,6 +27,7 @@ use Tey\Concierge\Support\InvitationRules;
 use Tey\Concierge\Support\Locks;
 use Tey\Concierge\Support\Roles;
 use Tey\Concierge\Support\Scope;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * Authoritative acceptance. A rejection throws and writes nothing. An
@@ -48,6 +49,7 @@ class AcceptInvitation
 
     public function handle(Member $user, #[SensitiveParameter] string $token): Acceptance
     {
+        SupportSessions::refuseAccessChanges();
         $hash = Invitation::hashToken($token);
 
         $invitation = ConciergeModels::invitation()::query()->where('token_hash', $hash)->first(['id', 'workspace_id'])

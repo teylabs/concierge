@@ -22,6 +22,7 @@ use Tey\Concierge\Support\IssuedInvitation;
 use Tey\Concierge\Support\Locks;
 use Tey\Concierge\Support\ManagedAccount;
 use Tey\Concierge\Support\ScopedGrants;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * Rotates the token (old links die), renews expiry and re-captures grants
@@ -36,6 +37,8 @@ class ResendInvitation
 
     public function handle(Member $actor, Invitation $invitation, ?string $message = null): IssuedInvitation
     {
+        SupportSessions::refuseAccessChanges();
+
         return $this->rotate($actor, $invitation, InvitationRules::message($message), deliver: true);
     }
 

@@ -54,6 +54,12 @@ return [
         // limiter or Gate definition until true. Set it before publishing migrations.
         // Workspace mode only: with 'mode' => 'app' it fails at boot.
         'tenant_invitations' => false,
+
+        // Support sessions: a workspace's owner allows support access for a while, and
+        // someone the support ability allows may then sign in as that owner to help,
+        // with every session recorded. Off by default: no tables, middleware or Gate
+        // definition until true. Workspace mode only: with 'mode' => 'app' it fails at boot.
+        'support_access' => false,
     ],
 
     'models' => [
@@ -115,6 +121,20 @@ return [
         'allow_reinvite_after_accept' => false,
         // Requests per minute for the named limiters the host applies to its routes.
         'throttle' => ['inspect' => 30, 'accept' => 10, 'invite' => 20],
+    ],
+
+    /*
+     * Only read when features.support_access is true. Who may start a support
+     * session is the Gate ability below: define it yourself (an app's operators,
+     * say), or it falls back to tenant_invitations.platform_owners. With neither,
+     * everyone is denied. An owner allows access for up to max_minutes at a time;
+     * a session ends when its access does, and sends the person back to end_url.
+     */
+    'support_access' => [
+        'ability' => 'concierge.support',
+        'default_minutes' => 60,
+        'max_minutes' => 240,
+        'end_url' => '/',
     ],
 
     /*

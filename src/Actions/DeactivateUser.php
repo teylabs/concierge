@@ -12,6 +12,7 @@ use Tey\Concierge\Events\UserDeactivated;
 use Tey\Concierge\Exceptions\UnsupportedConfiguration;
 use Tey\Concierge\Models\Account;
 use Tey\Concierge\Support\ManagedAccount;
+use Tey\Concierge\Support\SupportSessions;
 use Tey\Concierge\Support\UserSessions;
 
 /**
@@ -35,6 +36,7 @@ class DeactivateUser
 
     public function handle(Member $actor, Member $user, ?string $reason = null): Account
     {
+        SupportSessions::refuseAccessChanges();
         if (! $user instanceof Authenticatable) {
             throw new UnsupportedConfiguration('DeactivateUser needs an Authenticatable user model; have the model set as concierge.models.user extend Illuminate\\Foundation\\Auth\\User or implement Illuminate\\Contracts\\Auth\\Authenticatable.');
         }

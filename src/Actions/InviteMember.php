@@ -22,6 +22,7 @@ use Tey\Concierge\Support\IssuedInvitation;
 use Tey\Concierge\Support\Locks;
 use Tey\Concierge\Support\Scope;
 use Tey\Concierge\Support\ScopedGrants;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * Invites an email into a workspace. With a scope (a record, or a Scope), the
@@ -38,6 +39,7 @@ class InviteMember
 
     public function handle(Member $actor, Workspace $workspace, string $email, GrantSet $grants, ?string $message = null, Model|Scope|null $scope = null): IssuedInvitation
     {
+        SupportSessions::refuseAccessChanges();
         if ($scope !== null) {
             ConciergeModels::assertWorkspaces('scoped invitations reach one record in a workspace, and app-wide mode has none');
             $scope = Scope::of($scope);

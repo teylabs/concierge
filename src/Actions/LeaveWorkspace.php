@@ -14,6 +14,7 @@ use Tey\Concierge\Exceptions\UnsupportedConfiguration;
 use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Support\ManagedMembership;
 use Tey\Concierge\Support\MembershipScopes;
+use Tey\Concierge\Support\SupportSessions;
 
 /**
  * A member ends their own membership of one workspace. The owner cannot: ownership
@@ -30,6 +31,7 @@ class LeaveWorkspace
 
     public function handle(Member $user, Workspace $workspace): Membership
     {
+        SupportSessions::refuseAccessChanges();
         if ($this->concierge->mode() !== Mode::Workspaces) {
             throw new UnsupportedConfiguration("Leaving a workspace needs workspace mode; set 'mode' => 'workspaces' in config/concierge.php. App-wide mode has no workspaces.");
         }
