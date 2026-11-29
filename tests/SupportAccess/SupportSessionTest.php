@@ -6,6 +6,7 @@ use Tey\Concierge\Actions\AllowSupportAccess;
 use Tey\Concierge\Actions\RevokeSupportAccess;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Contracts\RecentAuthentication;
+use Tey\Concierge\Enums\AccountStatus;
 use Tey\Concierge\Events\SupportSessionEnded;
 use Tey\Concierge\Events\SupportSessionStarted;
 use Tey\Concierge\Models\SupportSession;
@@ -60,6 +61,25 @@ it('refuses anyone the support ability does not allow, and access that has ended
     RevokeSupportAccess::run($this->owner, $grant);
     $this->actingAs($this->support)->post('/support/'.$grant->id)->assertForbidden();
     expect(SupportSession::query()->count())->toBe(0);
+});
+
+it('refuses starting as yourself, as a deactivated account, or from inside another session', function () {
+    // The owner can also be a platform owner; they still can't support themselves.
+    config()->set('concierge.tenant_invitations.platform_owners', ['platform@example.test', 'owner@example.test']);
+    $grant = AllowSupportAccess::run($this->owner, $this->workspace);
+    $this->actingAs($this->owner)->post('/support/'.$grant->id)->assertForbidden();
+
+    app(Concierge::class)->account($this->owner)->forceFill(['status' => AccountStatus::Deactivated])->save();
+    $this->actingAs($this->support)->post('/support/'.$grant->id)->assertForbidden();
+    expect(SupportSession::query()->count())->toBe(0);
+
+    app(Concierge::class)->account($this->owner)->forceFill(['status' => AccountStatus::Active])->save();
+    $other = host_user('other');
+    $otherGrant = AllowSupportAccess::run($other, host_workspace('Beta', $other));
+    $this->actingAs($this->support)->post('/support/'.$grant->id)->assertOk();
+    // Now signed in as the owner, who the ability also allows: only the open session refuses this.
+    $this->post('/support/'.$otherGrant->id)->assertForbidden();
+    expect(SupportSession::query()->count())->toBe(1);
 });
 
 it('ends the session when the access expires or the owner revokes it, sending support back as themselves', function () {
