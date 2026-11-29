@@ -116,7 +116,7 @@ class ConciergeServiceProvider extends PackageServiceProvider
     /** Runs before the package's migrations are booted, so these are published and run as before. */
     protected function configureSetUpPackage(Package $package): void
     {
-        $package->hasMigrations(['create_concierge_tables', 'create_concierge_user_accounts_table', 'update_concierge_invitations_with_message', 'update_concierge_invitations_with_acceptor', 'update_concierge_invitations_with_scope', 'update_concierge_tables_to_plain_names']);
+        $package->hasMigrations(['create_concierge_tables', 'create_concierge_user_accounts_table', 'update_concierge_invitations_with_message', 'update_concierge_invitations_with_acceptor', 'update_concierge_invitations_with_scope', 'update_concierge_tables_to_plain_names', 'update_invitations_with_send_failed_at']);
 
         if (static::tenantInvitationsEnabled()) {
             $package->hasMigrations(['create_concierge_tenant_invitations_table', 'update_concierge_tenant_invitations_to_owner_invitations']);

@@ -28,6 +28,7 @@ use Tey\Concierge\Support\Scope;
  * @property InvitationStatus $status
  * @property CarbonInterface $expires_at
  * @property CarbonInterface|null $last_sent_at
+ * @property CarbonInterface|null $send_failed_at
  * @property int $send_count
  * @property CarbonInterface|null $accepted_at
  * @property int|null $accepted_by_id
@@ -61,6 +62,7 @@ class Invitation extends Model
             'rotated_at' => 'datetime',
             'expires_at' => 'datetime',
             'last_sent_at' => 'datetime',
+            'send_failed_at' => 'datetime',
             'accepted_at' => 'datetime',
             'accepted_with_other_email' => 'boolean',
             'revoked_at' => 'datetime',

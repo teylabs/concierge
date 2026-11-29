@@ -47,6 +47,7 @@ export const defaultLabels = {
     'invitations.expired': 'Expired {date}',
     'invitations.sent': 'Sent {date}',
     'invitations.notSent': 'Not sent yet',
+    'invitations.sendFailed': "Couldn't send",
     'invitations.invitedBy': 'Invited by {name}',
     'invitations.resend': 'Resend',
     'invitations.resent': 'Invitation to {email} was resent.',

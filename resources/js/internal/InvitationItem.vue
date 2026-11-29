@@ -99,7 +99,13 @@ async function confirmRevoke() {
                             >{{ expiry }}</time
                         ></span
                     >
-                    <span v-if="invitation.lastSentAt">{{
+                    <span
+                        v-if="invitation.deliveryState === 'failed'"
+                        class="text-(--concierge-danger-solid)"
+                        data-delivery-failed
+                        >{{ t('invitations.sendFailed') }}</span
+                    >
+                    <span v-else-if="invitation.lastSentAt">{{
                         t('invitations.sent', {
                             date: formatDate(invitation.lastSentAt, locale),
                         })

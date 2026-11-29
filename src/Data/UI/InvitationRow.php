@@ -16,6 +16,8 @@ readonly class InvitationRow extends Props
         public string $status,
         public string $expiresAt,
         public ?string $lastSentAt,
+        /** not_sent, sent, or failed when the last delivery attempt failed after the last success. */
+        public string $deliveryState,
         public ?string $invitedBy,
         public bool $hasActions,
         public InvitationLinks $links,

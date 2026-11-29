@@ -402,6 +402,9 @@ final class MembersIndex
             status: $invitation->isExpired() ? InvitationStatus::Expired->value : $invitation->status->value,
             expiresAt: $invitation->expires_at->toIso8601String(),
             lastSentAt: $invitation->last_sent_at?->toIso8601String(),
+            deliveryState: $invitation->send_failed_at !== null && ($invitation->last_sent_at === null || $invitation->send_failed_at->greaterThan($invitation->last_sent_at))
+                ? 'failed'
+                : ($invitation->last_sent_at !== null ? 'sent' : 'not_sent'),
             invitedBy: $invitation->inviter?->conciergeDisplayName(),
             hasActions: $actions !== [],
             links: new InvitationLinks($resend, $revoke),

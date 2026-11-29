@@ -88,3 +88,22 @@ it('inspects states read-only', function () {
 
     expect($inspect(null, $unregistered->token))->toBe(InvitationState::Revoked);
 });
+
+it('marks a delivery that ran out of retries as failed, and clears it on the next send', function () {
+    Notification::fake();
+    app(Concierge::class)->invitationUrlUsing(fn ($invitation, $token) => "https://host.test/{$token}");
+    config()->set('concierge.invitations.deliver', false);
+    $issued = issue($this->owner, $this->workspace, 'a@example.test');
+    $job = new DeliverInvitation($issued->invitation->id, $issued->invitation->generation, $issued->token);
+
+    $job->failed(new RuntimeException('smtp down'));
+    expect($issued->invitation->fresh()->send_failed_at)->not->toBeNull();
+
+    $job->handle(app(Concierge::class));
+    $fresh = $issued->invitation->fresh();
+    expect($fresh->send_failed_at)->toBeNull()->and($fresh->last_sent_at)->not->toBeNull();
+
+    // A failure for an older generation (resent since) leaves the new one alone.
+    (new DeliverInvitation($fresh->id, $fresh->generation - 1, 'old'))->failed();
+    expect($fresh->fresh()->send_failed_at)->toBeNull();
+});
