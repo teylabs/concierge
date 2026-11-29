@@ -2,6 +2,17 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## [0.14.0] - 2026-11-29
+
+An invitation whose email could not be sent is now marked, so the People page says "Couldn't send" instead of "Not sent yet". When the delivery job runs out of retries, `DeliverInvitation::failed()` stamps a new `send_failed_at` on the invitation, and the next successful send clears it. A resent invitation is left alone, because the stamp only applies to the job's own generation. Each row in the members index has a new `deliveryState`: `not_sent`, `sent`, or `failed` when the last failure is newer than the last send. Owner (tenant) invitations, which the People page doesn't list, aren't covered.
+
+### Upgrading
+
+- Run `php artisan migrate`. The new migration `update_invitations_with_send_failed_at` adds a nullable `send_failed_at` column to `invitations`, in both modes.
+- `Tey\Concierge\Data\UI\InvitationRow` has a new required constructor argument, `deliveryState`, after `lastSentAt`. Code that builds an `InvitationRow` by hand must pass one. The generated TypeScript type gains `deliveryState: string`.
+
+Verified: new tests cover the job's failure stamp, the generation guard, clearing on a successful send, and all three delivery states in the members index. Full suite on SQLite and PostgreSQL 18, PHPStan, Pint, the TypeScript contract and browser checks, and a clean `concierge:install` on the Vue starter kit pass.
+
 ## [0.13.1] - 2026-11-29
 
 Each account is now read once per request instead of once per check. `AppScope::account()`, which `Concierge::account()`, the `concierge.active` and `concierge.member` middleware and the account policies all use, remembers the account in `RequestMemo`. Any write to the accounts table, such as a deactivation or restore, forgets it in the same request, so the next read is fresh. Closes #164 and #165.
