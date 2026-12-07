@@ -53,6 +53,16 @@ it('lets a verified other account join when match_email is false and records it'
         ->and(AcceptInvitation::run($bob, $issued->token)->outcome)->toBe(AcceptanceOutcome::AlreadyMember);
 });
 
+it('leaves an invitation for another address pending when the account is already a member', function () {
+    config(['concierge.invitations.match_email' => false]);
+
+    $issued = issue($this->owner, $this->workspace, 'owner+cook@example.test');
+
+    expect(InspectInvitation::run($this->owner, $issued->token)->state)->toBe(InvitationState::WrongAccount)
+        ->and(fn () => AcceptInvitation::run($this->owner, $issued->token))->toThrow(join_rejected_as(InvitationState::WrongAccount))
+        ->and($issued->invitation->fresh()->status)->toBe(InvitationStatus::Pending);
+});
+
 it('records a matching email as not other when match_email is false', function () {
     config(['concierge.invitations.match_email' => false]);
 
@@ -83,15 +93,6 @@ it('still refuses an unverified other account and every other check', function (
     $this->travel(8)->days();
 
     expect(fn () => AcceptInvitation::run($carol, $expired->token))->toThrow(join_rejected_as(InvitationState::Expired));
-});
-
-it('consumes the invitation for an other account that is already a member', function () {
-    config(['concierge.invitations.match_email' => false]);
-
-    $issued = issue($this->owner, $this->workspace, 'alice@example.test');
-
-    expect(AcceptInvitation::run($this->owner, $issued->token)->outcome)->toBe(AcceptanceOutcome::AlreadyMember)
-        ->and($issued->invitation->fresh()->accepted_with_other_email)->toBeTrue();
 });
 
 it('shows who accepted with another email on the member row', function () {
