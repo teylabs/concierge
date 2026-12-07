@@ -32,6 +32,9 @@ final class InvitationRules
             ! self::emailProven($invitation, $user) => InvitationState::Unverified,
             ! $workspace->conciergeAcceptsMembers() => InvitationState::WorkspaceUnavailable,
             $membership?->status === MembershipStatus::Suspended => InvitationState::Suspended,
+            // An account already in the workspace under another address (match_email false) would only consume someone else's invitation: it is
+            // that address's to use, so it stays pending. A non-member with another address may still join as itself (above).
+            $membership?->status === MembershipStatus::Active && ! self::addsAccess($invitation, $membership) && self::otherEmail($invitation, $user) => InvitationState::WrongAccount,
             $membership?->status === MembershipStatus::Active && ! self::addsAccess($invitation, $membership) => InvitationState::AlreadyMember,
             ! self::inviterStillAuthorized($invitation, $workspace) => InvitationState::AuthorityLapsed,
             ! GrantSnapshot::stillValid($invitation) => InvitationState::GrantsChanged,
