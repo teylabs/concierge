@@ -2,6 +2,12 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## [0.14.1] - 2026-12-07
+
+### Fixed
+
+- With `invitations.match_email` false, an account that is already an active member no longer consumes an invitation sent to another address. Inspecting and accepting it return `WrongAccount`, and the invitation stays pending for the address it was sent to. A non-member with another address can still join as itself.
+
 ## [0.14.0] - 2026-11-29
 
 An invitation whose email could not be sent is now marked, so the People page says "Couldn't send" instead of "Not sent yet". When the delivery job runs out of retries, `DeliverInvitation::failed()` stamps a new `send_failed_at` on the invitation, and the next successful send clears it. A resent invitation is left alone, because the stamp only applies to the job's own generation. Each row in the members index has a new `deliveryState`: `not_sent`, `sent`, or `failed` when the last failure is newer than the last send. Owner (tenant) invitations, which the People page doesn't list, aren't covered.
