@@ -2,6 +2,22 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.16.0\] - 2026-12-19
+
+### Added
+
+- **Signed-in devices** (opt-in with `devices.enabled`, or the `concierge.devices` middleware): one row per signed-in session, on every session driver. The API is `Concierge::devicesOf($user)`, `signOutDevice($user, $id)` and `signOutOtherDevices($user)`. A signed-out device is cut off on its next request. The table is the kit's `signed_in_devices` schema, so a kit app keeps its table and rows. Prune it with `model:prune --model=Tey\Concierge\Models\SignedInDevice`.
+- **`php artisan concierge:rls:check`**, the production-readiness check for row-level security. It fails (exit 1) when the runtime role is a superuser, has `BYPASSRLS` or owns a table, or when a workspace table is unprotected or ungranted. With `--require` it also fails while RLS is off.
+- **README: Database role setup**, from the database's two logins to the check before going live.
+
+### Changed
+
+- `concierge:rls:role` grants table by table, so an owner login that isn't a superuser (Laravel Cloud, Neon) works. It names any table another role owns.
+
+### Upgrade
+
+Run `php artisan migrate`. It creates `signed_in_devices`, or keeps a kit app's table. With RLS on, add `php artisan concierge:rls:check --require` to your deploy steps. `devices.enabled` needs `features.membership` on.
+
 ## \[0.15.0\] - 2026-12-19
 
 ### Added
