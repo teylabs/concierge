@@ -370,6 +370,8 @@ final class SignedInDevices
         }
         // One transaction: the row and the remember-me token change together, or neither does.
         $ending = DB::transaction(function () use ($row, $user): ?array {
+            // The person's row first, as track() and endAll() take it, so saving a cycled remember-me token below never waits on them while they wait on this row.
+            self::lockUser($user->getAuthIdentifier());
             // The row first: it is the authority, so even with the store down that session fails its next touch. Gone meanwhile (another tab): already
             // signed out. The conditional update takes the row's lock, so two sign-outs of one device end it once.
             if (self::retire($row) === 0) {
@@ -589,7 +591,7 @@ final class SignedInDevices
         return 'concierge.devices.closed.'.$userId;
     }
 
-    /** Locks the person's user row until the transaction ends (track and endAll each take it first). False when there is none: the person is gone. */
+    /** Locks the person's user row until the transaction ends (track, signOut and endAll each take it first). False when there is none: the person is gone. */
     private static function lockUser(int|string $userId): bool
     {
         $model = ConciergeModels::user();
