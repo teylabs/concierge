@@ -117,3 +117,17 @@ it('fails closed on a two-factor setting it cannot honour', function (array $set
     'not a bool' => [['required' => 'yes', 'setup_route' => 'security'], 'must be true or false'],
     'no setup route' => [['required' => true, 'setup_route' => 'missing'], 'setup_route'],
 ]);
+
+it('passes the RLS readiness check while RLS is off, unless it is required', function () {
+    $this->artisan('concierge:rls:check', ['--json' => true])->expectsOutputToContain('"outcome": "skipped"')->assertSuccessful();
+    $this->artisan('concierge:rls:check', ['--require' => true, '--json' => true])->expectsOutputToContain('"outcome": "off"')->assertFailed();
+});
+
+it('fails the RLS readiness check when RLS is on but the runtime connection is not PostgreSQL', function () {
+    if (config('database.connections.'.config('database.default').'.driver') === 'pgsql') {
+        $this->markTestSkipped('Needs a non-PostgreSQL default connection.');
+    }
+    config()->set('concierge.tenancy.rls.enabled', true);
+
+    $this->artisan('concierge:rls:check')->expectsOutputToContain('not PostgreSQL')->assertFailed();
+});

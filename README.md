@@ -267,6 +267,17 @@ Creates or updates the runtime role an app connects as under row-level security,
 
 Outcomes: `created`, `updated`; dry-run: `would_create`, `would_update`. Refusal `code`s: `unsupported_driver`, `database`.
 
+### `concierge:rls:check`
+
+The production-readiness check for row-level security. Read-only; exits 1 on any problem. It checks that the runtime connection is PostgreSQL, that its role isn't a superuser, doesn't have `BYPASSRLS` and owns no table, and that every workspace table is protected and granted. With RLS off it passes, unless `--require`. See [Database role setup](#database-role-setup).
+
+| Option | Behaviour |
+| --- | --- |
+| `--require` | Fail when row-level security is off. |
+| `--json` | `{outcome, connection, role, problems}`. |
+
+Outcomes: `ready`, `failed`, `skipped` (RLS off), `off` (RLS off with `--require`).
+
 ## Usage
 
 ### Membership
@@ -287,7 +298,17 @@ When the wrong account opens an invitation, the page names both emails and offer
 
 For your own workspace routes, `concierge.workspace` is one middleware group: the session's current workspace (as the member routes use it), `concierge.member`, then `concierge.rls`. Switch the session's workspace with `Concierge::switchTo($user, $workspace)`, which refuses (an `AuthorizationException`) anyone who isn't an active member; `Concierge::workspacesOf($user)` lists a user's workspaces for a switcher, each a `WorkspaceMember` whose `guest` is true for scoped guest access. Outside HTTP (a job, a command, an MCP tool), run code with `Concierge::inWorkspace($workspace, fn () => ...)`.
 
-PostgreSQL row-level security is a second lock under your own workspace scoping, off by default (`tenancy.rls.enabled`) and a no-op on other databases. Protect each workspace table in a migration with `Tey\Concierge\Tenancy\Rls::protect('notes')` (it runs on `tenancy.rls.admin_connection` when set, or a `connection:` you pass), make the app's runtime role with `php artisan concierge:rls:role app_runtime --password-env=DB_RUNTIME_PASSWORD` (not the tables' owner, no `BYPASSRLS`), and connect the app as that role. Inside `concierge.rls`, `inWorkspace()` or `Rls::within($id, ...)`, the transaction carries the workspace id and the database shows and accepts only that workspace's rows; outside them a protected table shows nothing. `Rls::problems()` reports a runtime role that would bypass the policies and workspace tables left unprotected. A kit app keeps its policies with `tenancy.rls.setting` set to `kit.workspace_id` and `tenancy.rls.policy` to `kit_workspace`.
+PostgreSQL row-level security is a second lock under your own workspace scoping, off by default (`tenancy.rls.enabled`) and a no-op on other databases. Inside `concierge.rls`, `inWorkspace()` or `Rls::within($id, ...)`, the transaction carries the workspace id and the database shows and accepts only that workspace's rows; outside them a protected table shows nothing. A kit app keeps its policies with `tenancy.rls.setting` set to `kit.workspace_id` and `tenancy.rls.policy` to `kit_workspace`.
+
+#### Database role setup
+
+RLS needs two database logins: an owner that migrates and owns the tables, and a runtime role the app queries as. The runtime role must not be a superuser, have `BYPASSRLS` or own a table, since any of those turns the policies off for it. Neither login needs to be a superuser; on a managed host (Laravel Cloud, Neon) the login you are given is the owner, and it needs `CREATEROLE`.
+
+1. Create the database and its owner, as your host's admin: `create role app_owner login createrole password '…'; create database app owner app_owner;` (on a managed host, use the login it gives you).
+2. Add two connections in `config/database.php`, the default one as the runtime role and `owner` as the owner, and point Concierge at them in `config/concierge.php`: `'tenancy' => ['rls' => ['enabled' => true, 'admin_connection' => 'owner']]`.
+3. Make the runtime role: `DB_RUNTIME_PASSWORD=… php artisan concierge:rls:role app_runtime --database=owner`. It creates the role with no `BYPASSRLS`, grants it the tables the owner can grant, sets default privileges for tables made later, and names any table another role owns.
+4. Migrate as the owner: `php artisan migrate --database=owner`. Protect each workspace table in its migration with `Tey\Concierge\Tenancy\Rls::protect('notes')` (it runs on `tenancy.rls.admin_connection` when set, or a `connection:` you pass); each migrate grants new tables to the runtime role again.
+5. Check it before going live, in your deploy steps: `php artisan concierge:rls:check --require`. It fails when the runtime role could bypass RLS, a workspace table is unprotected or ungranted, or RLS is off.
 
 ### Account Security
 

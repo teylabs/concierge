@@ -266,10 +266,10 @@ final class Rls
             $db->statement(($current === null ? 'create role ' : 'alter role ').$r.' '.implode(' ', $options));
         }
         $schema = (string) $db->selectOne('select current_schema() as name')->name;
-        self::grant($db, $r, self::identifier($schema));
+        $skipped = self::grant($db, $r, self::identifier($schema));
         // The tables may belong to a login other than this one (an owner Laravel Cloud injects, a migrator that changed): its default privileges are the
         // ones its new tables get, so they are set too where this login may (a member of that role, or a superuser). Refused, it warns and goes on.
-        $warnings = [];
+        $warnings = $skipped === [] ? [] : ['this login may not grant '.implode(', ', array_slice($skipped, 0, 5)).(count($skipped) > 5 ? ', …' : '').' (another role owns them): run concierge:rls:role as their owner too'];
         $owners = $db->select('select distinct tableowner as name from pg_tables where schemaname = ? and tableowner not in (current_user, ?) order by tableowner', [$schema, $role]);
         foreach ($owners as $owner) {
             try {
@@ -308,13 +308,41 @@ final class Rls
     }
 
     /** DML (no TRUNCATE) on every table and the sequences in the schema, and the current role's default privileges for the ones it creates later. */
-    private static function grant(Connection $db, string $role, string $schema): void
+    /**
+     * Grants the runtime role the schema's tables and sequences, one by one, where this login may grant them (it owns them, or holds the grant
+     * option), so a non-superuser owner on a managed host is never stopped by a table another role owns. Returns what it could not grant.
+     *
+     * @return list<string>
+     */
+    private static function grant(Connection $db, string $role, string $schema): array
     {
-        $db->statement('grant usage on schema '.$schema.' to '.$role);
-        $db->statement('grant select, insert, update, delete on all tables in schema '.$schema.' to '.$role);
-        $db->statement('grant usage, select, update on all sequences in schema '.$schema.' to '.$role);
+        $name = $db->getPdo()->quote(trim($schema, '"'));
+        $skipped = [];
+        if ($db->selectOne('select has_schema_privilege('.$name.", 'usage with grant option') as grantable")->grantable) {
+            $db->statement('grant usage on schema '.$schema.' to '.$role);
+        } else {
+            $skipped[] = 'schema '.trim($schema, '"');
+        }
+        // Every relation the old "all tables in schema" grant covered (tables, partitions, views, materialized views, foreign tables) and the
+        // sequences, each only when this login holds the grant option for every privilege it is about to grant.
+        $grantable = static fn (string $check, array $privileges): string => implode(' and ', array_map(fn (string $privilege): string => $check."(c.oid, '".$privilege." with grant option')", $privileges));
+        $objects = $db->select('select c.relname as name, c.relkind as kind, case when c.relkind = \'S\' then '.$grantable('has_sequence_privilege', ['usage', 'select', 'update'])
+            .' else '.$grantable('has_table_privilege', ['select', 'insert', 'update', 'delete']).' end as grantable'
+            .' from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = '.$name." and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S') order by c.relname");
+        foreach ($objects as $object) {
+            if (! $object->grantable) {
+                $skipped[] = $object->name;
+
+                continue;
+            }
+            $db->statement($object->kind === 'S'
+                ? 'grant usage, select, update on sequence '.$schema.'.'.self::quoted($object->name).' to '.$role
+                : 'grant select, insert, update, delete on table '.$schema.'.'.self::quoted($object->name).' to '.$role);
+        }
         $db->statement('alter default privileges for role current_user in schema '.$schema.' grant select, insert, update, delete on tables to '.$role);
         $db->statement('alter default privileges for role current_user in schema '.$schema.' grant usage, select, update on sequences to '.$role);
+
+        return $skipped;
     }
 
     /**
@@ -381,6 +409,12 @@ final class Rls
         $driver = config('database.connections.'.$connection.'.driver');
 
         return is_string($driver) ? $driver : null;
+    }
+
+    /** Any catalog name, quoted, for names read from the database rather than given by the app. */
+    private static function quoted(string $name): string
+    {
+        return '"'.str_replace('"', '""', $name).'"';
     }
 
     private static function identifier(string $name): string
