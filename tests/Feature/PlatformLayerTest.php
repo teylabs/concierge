@@ -100,7 +100,7 @@ it('fails closed on a two-factor setting it cannot honour', function (array $set
     $this->withoutExceptionHandling();
     config()->set('concierge.two_factor', $setting);
 
-    expect(fn () => $this->actingAs($this->alice)->get('/_home'))->toThrow(Throwable::class, $message);
+    expect(fn () => $this->actingAs($this->alice)->get('/_home'))->toThrow(Exception::class, $message);
 })->with([
     'not a bool' => [['required' => 'yes', 'setup_route' => 'security'], 'must be true or false'],
     'no setup route' => [['required' => true, 'setup_route' => 'missing'], 'setup_route'],

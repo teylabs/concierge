@@ -256,7 +256,16 @@ Restores a deactivated user as the `--as` user: the same `RestoreUser` action th
 
 ### `concierge:rls:role {role}`
 
-Creates or updates the runtime role an app connects as under row-level security, with no `BYPASSRLS`, and grants it the app's tables. Runs on the admin connection (`--database`, default `tenancy.rls.admin_connection`); the password comes from the environment variable named by `--password-env` (default `DB_RUNTIME_PASSWORD`). Migrations grant new tables to it again. See [Workspace Routes and Row-Level Security](#workspace-routes-and-row-level-security).
+Creates or updates the runtime role an app connects as under row-level security, with no `BYPASSRLS`, and grants it the app's tables. Migrations grant new tables to it again. PostgreSQL only. See [Workspace Routes and Row-Level Security](#workspace-routes-and-row-level-security).
+
+| Option | Behaviour |
+| --- | --- |
+| `--password-env=<name>` | The environment variable holding the role's password, never an argument; default `DB_RUNTIME_PASSWORD`. |
+| `--database=<connection>` | The admin (owner) connection it runs on; default `tenancy.rls.admin_connection`, then the default connection. |
+| `--dry-run` | Report whether the role would be created or updated, without changing anything. |
+| `--json` | `{role, connection, outcome, warnings}`; refusals: `{error, code}`. |
+
+Outcomes: `created`, `updated`; dry-run: `would_create`, `would_update`. Refusal `code`s: `unsupported_driver`, `database`.
 
 ## Usage
 

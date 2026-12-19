@@ -95,3 +95,23 @@ it('runs a concierge.workspace route inside the current workspace\'s RLS transac
 
     $this->actingAs($owner)->get('/_notes')->assertExactJson(['acme']);
 });
+
+it('previews the runtime role with --dry-run, then makes it', function () {
+    DB::connection('pgsql')->statement('drop role if exists concierge_rls_made');
+    putenv('CONCIERGE_RLS_MADE_PASSWORD=made-secret');
+
+    $this->artisan('concierge:rls:role', ['role' => 'concierge_rls_made', '--password-env' => 'CONCIERGE_RLS_MADE_PASSWORD', '--dry-run' => true, '--json' => true])
+        ->expectsOutputToContain('"outcome": "would_create"')->assertSuccessful();
+    expect(DB::connection('pgsql')->selectOne("select 1 from pg_roles where rolname = 'concierge_rls_made'"))->toBeNull();
+
+    $this->artisan('concierge:rls:role', ['role' => 'concierge_rls_made', '--password-env' => 'CONCIERGE_RLS_MADE_PASSWORD', '--json' => true])
+        ->expectsOutputToContain('"outcome": "created"')->assertSuccessful();
+    expect(DB::connection('pgsql')->selectOne("select rolbypassrls from pg_roles where rolname = 'concierge_rls_made'")?->rolbypassrls)->toBeFalse();
+
+    $this->artisan('concierge:rls:role', ['role' => 'concierge_rls_made', '--password-env' => 'CONCIERGE_RLS_MADE_PASSWORD', '--dry-run' => true, '--json' => true])
+        ->expectsOutputToContain('"outcome": "would_update"')->assertSuccessful();
+
+    DB::connection('pgsql')->statement('drop owned by concierge_rls_made');
+    DB::connection('pgsql')->statement('drop role concierge_rls_made');
+    putenv('CONCIERGE_RLS_MADE_PASSWORD');
+});
