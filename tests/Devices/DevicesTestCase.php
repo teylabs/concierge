@@ -5,6 +5,7 @@ namespace Tey\Concierge\Tests\Devices;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Tey\Concierge\Tests\TestCase;
 
 /**
@@ -55,7 +56,7 @@ class DevicesTestCase extends TestCase
 
     protected function tearDown(): void
     {
-        exec('rm -rf '.escapeshellarg($this->sessions));
+        File::deleteDirectory($this->sessions);
 
         parent::tearDown();
     }
