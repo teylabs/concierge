@@ -2,13 +2,28 @@
 
 All notable changes to `concierge` will be documented in this file.
 
-## [0.14.1] - 2026-12-07
+## \[0.15.0\] - 2026-12-19
+
+### Added
+
+- **Row-level security (PostgreSQL, opt-in):** `Tey\Concierge\Tenancy\Rls` protects workspace tables in migrations (`Rls::protect('notes')`) and runs code inside one workspace (`Rls::within`). It also reports a runtime role that would bypass the policies (`Rls::problems()`). The `concierge.rls` middleware and `php artisan concierge:rls:role`, with `--json` and `--dry-run`, come with it. The runtime role is granted new tables after every migrate. Config is `tenancy.rls.*`. A kit app can keep its `kit.workspace_id` setting and `kit_workspace` policies.
+- `Concierge::inWorkspace($workspace, fn () => ...)` runs jobs, commands and MCP tools in the workspace context and its RLS together.
+- **Switching:** `Concierge::switchTo($user, $workspace)` remembers the session's workspace for active members only. `Concierge::workspacesOf($user)` lists the user's workspaces. `WorkspaceMember::$guest` marks scoped (household) access.
+- **The `concierge.workspace` middleware group:** the session's current workspace, then `concierge.member`, then `concierge.rls`.
+- **`concierge.fresh`:** a sensitive route needs a recent password or two-factor confirmation. Record a two-factor confirmation with `Concierge::confirmedTwoFactor($user)`. The redirect target is `fresh_check_route`.
+- **`concierge.two-factor`:** with `two_factor.required` on, a user without confirmed two-factor is sent to `two_factor.setup_route`. It fails closed on a bad setting or a missing route.
+
+### Upgrade
+
+Nothing changes until you opt in. `WorkspaceMember` has a new trailing constructor argument, `guest`, which defaults to false. `switchTo()` refuses the kit engine, where the kit keeps the current team.
+
+## \[0.14.1\] - 2026-12-07
 
 ### Fixed
 
 - With `invitations.match_email` false, an account that is already an active member no longer consumes an invitation sent to another address. Inspecting and accepting it return `WrongAccount`, and the invitation stays pending for the address it was sent to. A non-member with another address can still join as itself.
 
-## [0.14.0] - 2026-11-29
+## \[0.14.0\] - 2026-11-29
 
 An invitation whose email could not be sent is now marked, so the People page says "Couldn't send" instead of "Not sent yet". When the delivery job runs out of retries, `DeliverInvitation::failed()` stamps a new `send_failed_at` on the invitation, and the next successful send clears it. A resent invitation is left alone, because the stamp only applies to the job's own generation. Each row in the members index has a new `deliveryState`: `not_sent`, `sent`, or `failed` when the last failure is newer than the last send. Owner (tenant) invitations, which the People page doesn't list, aren't covered.
 
@@ -19,7 +34,7 @@ An invitation whose email could not be sent is now marked, so the People page sa
 
 Verified: new tests cover the job's failure stamp, the generation guard, clearing on a successful send, and all three delivery states in the members index. Full suite on SQLite and PostgreSQL 18, PHPStan, Pint, the TypeScript contract and browser checks, and a clean `concierge:install` on the Vue starter kit pass.
 
-## [0.13.1] - 2026-11-29
+## \[0.13.1\] - 2026-11-29
 
 Each account is now read once per request instead of once per check. `AppScope::account()`, which `Concierge::account()`, the `concierge.active` and `concierge.member` middleware and the account policies all use, remembers the account in `RequestMemo`. Any write to the accounts table, such as a deactivation or restore, forgets it in the same request, so the next read is fresh. Closes #164 and #165.
 
@@ -28,12 +43,12 @@ Verified: a request through both middleware plus one `account()` call reads the 
 ### What's Changed
 
 * Let the designated lead agent merge and tag with owner approval by @jaspertey in https://github.com/teylabs/concierge/pull/175
-* Bump minimatch and vue-tsc by @dependabot[bot] in https://github.com/teylabs/concierge/pull/168
+* Bump minimatch and vue-tsc by @dependabot\[bot\] in https://github.com/teylabs/concierge/pull/168
 * Read each account once per request by @jaspertey in https://github.com/teylabs/concierge/pull/176
 
 **Full Changelog**: https://github.com/teylabs/concierge/compare/v0.13.0...v0.13.1
 
-## [0.13.0] - 2026-11-29
+## \[0.13.0\] - 2026-11-29
 
 Support sessions: a workspace owner can let support sign in as them for a set time, and every such sign-in is recorded. Off by default; workspace mode only.
 
@@ -58,13 +73,13 @@ Nothing changes unless you set `features.support_access` to `true`. Then run `ph
 
 Verified: full suite 898 passed (SQLite) and 906 passed (PostgreSQL 18); PHPStan and Pint clean; CI green on the merge commit, including the fresh `concierge:install` on the Vue starter kit.
 
-## [0.12.1] - 2026-11-27
+## \[0.12.1\] - 2026-11-27
 
 Locks::memberships() now eager-loads each membership's user, so TransferOwnership reading the recipient's email no longer lazy-loads. Apps with Model::preventLazyLoading() threw LazyLoadingViolationException on every transfer.
 
 Verified: a new OwnershipTest case runs a transfer with lazy loading prevented. It fails on main with LazyLoadingViolationException and passes here. Full suite, PHPStan and Pint pass.
 
-## [0.12.0] - 2026-11-27
+## \[0.12.0\] - 2026-11-27
 
 Concierge's tables drop the `concierge_` prefix:
 
@@ -85,13 +100,13 @@ Verified: the full suite (885 passed), PHPStan and Pint. `tests/Feature/PlainTab
 
 Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package run them), then `php artisan migrate`. Update anything of your own that names the old tables: raw SQL, RLS policies or `except` lists, `exists:`/`unique:` validation rules, and a subclassed model's `$table`. If you already have a table under one of the new names, the migration stops and says which; rename yours first.
 
-## [0.11.2] - 2026-11-15
+## \[0.11.2\] - 2026-11-15
 
 ### Changed
 
 - **tey/mod 0.12, 0.13 and 0.14 are allowed.** The tey/mod constraint now ends `|| ^0.11 || ^0.12 || ^0.13 || ^0.14`, so an app can take mod 0.14 and its automatic dev discovery cache. No Concierge code changed.
 
-## [0.11.1] - 2026-11-08
+## \[0.11.1\] - 2026-11-08
 
 - **Members index host scope is back.** `MembersIndex::scopeMembersUsing()` shipped in 0.9.3 from the 0.9.x branch but never reached 0.10.0 or 0.11.0. Pass `scopeMembersUsing(fn (Builder $memberships, Workspace $workspace) => …)` to narrow who the members index lists, for example to hide a support role. It applies to the Members tab's rows and its count alike, and an `orWhere` in it can't widen the workspace's own constraints. It also covers a single member: `MembersIndex::row()` treats a member it hides as not found (`ModelNotFoundException`, a 404), and the new `MemberPage::scopeMembersUsing()` takes the same scope for the member page. (#159)
 
@@ -99,7 +114,7 @@ Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package 
 
 - **Setup is decided at boot.** Concierge now decides whether it is set up when it boots, not when it registers. A package that sets `concierge.setup` to `true` from its own `register()` now turns Concierge on, and the feature switches it merges count too. Apps with `config/concierge.php`, and apps with neither the file nor the switch, behave as before. An app's own bindings for Concierge's services, made at register, still win. Concierge's services are now bound at boot, so a provider that uses them in its own boot before Concierge has booted won't find them. (#160)
 
-## [0.11.0] - 2026-11-08
+## \[0.11.0\] - 2026-11-08
 
 ### Changed
 
@@ -109,13 +124,13 @@ Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package 
 
 - Change role is no longer offered for non-Active members, and the server now refuses it: `ChangeMemberRoles` denies a suspended member with `not_active` (a 403 through the routes). Reinstate the member first.
 
-## [0.9.3] - 2026-10-30
+## \[0.9.3\] - 2026-10-30
 
 ### Added
 
 - **`MembersIndex::scopeMembersUsing($scope)`**: a host narrows the members the index lists and counts with its own rule (a `function (Builder $memberships, Workspace $workspace): void`). It's applied to both the rows and the Members tab count, inside a nested `where`, so the host's `orWhere` can't widen the workspace, guest or status constraints. Without a scope, the index behaves as before.
 
-## [0.10.0] - 2026-10-29
+## \[0.10.0\] - 2026-10-29
 
 ### Added
 
@@ -155,13 +170,13 @@ Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package 
 - **With Laravel Boost**, run `php artisan boost:install` or `boost:update` to pick up the guidance and tools.
 - Running `concierge:install` on an app that's already set up is safe: it reports what's in place and changes nothing.
 
-## [0.9.2] - 2026-10-29
+## \[0.9.2\] - 2026-10-29
 
 ### Fixed
 
 - **A comma in the members or invitations search no longer returns a 500.** `MembersIndex` registered its `search` and `role` filters with Spatie's default `,` delimiter and then cast the value with `(string)`, so `?filter[search]=Viewer, Owner` hit "Array to string conversion". Search and role now take one value (no delimiter). An array value (`filter[search][]=x`, `sort[]=x`, `tab[]=x`) is ignored as invalid input, or for `tab` refused as an unknown tab, and never cast to a string. This matches tey/kit 0.5.21's TableQuery fix.
 
-## [0.9.1] - 2026-10-29
+## \[0.9.1\] - 2026-10-29
 
 ### Changed
 
@@ -171,7 +186,7 @@ Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package 
 
 - A host that writes those tables over another database connection, or with query events off, sees the remembered reads until the request ends.
 
-## [0.9.0] - 2026-10-28
+## \[0.9.0\] - 2026-10-28
 
 ### Added
 
@@ -192,7 +207,7 @@ Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package 
 
 - No invite UI, `concierge:invite` option or TypeScript types for scopes yet; those follow.
 
-## [0.8.4] - 2026-10-28
+## \[0.8.4\] - 2026-10-28
 
 ### Added
 
@@ -202,7 +217,7 @@ Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package 
 
 - An app with its own `WorkspaceContext` implementation must add `enter()` and `leave()`.
 
-## [0.8.3] - 2026-10-28
+## \[0.8.3\] - 2026-10-28
 
 ### Fixed
 
@@ -210,13 +225,13 @@ Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package 
 - Accepting an invitation as a signed-in, unverified account whose email is the invited address verifies it inside the accept transaction (member, app-wide and tenant invitations) and reports it Ready. A different address is still Unverified.
 - A successful password reset through the emailed signed link verifies the account, since it proves control of the mailbox. This covers the first owner created by `concierge:owners`. See README, Security (#134).
 
-## [0.8.2] - 2026-10-25
+## \[0.8.2\] - 2026-10-25
 
 ### Changed
 
 - Allows `tey/mod` 0.11, which adds removing and moving generated files on update and fixes discovery stopping production boots without dev dependencies (#130).
 
-## [0.8.1] - 2026-10-21
+## \[0.8.1\] - 2026-10-21
 
 ### Added
 
@@ -229,7 +244,7 @@ Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package 
 - Publish and run the new migration (`update_concierge_invitations_with_acceptor`). It adds one boolean column, defaulting to false.
 - Nothing else changes unless you set `concierge.invitations.match_email` to `false`. To offer Join as, pass `otherEmail: $inspection->otherEmail`, `signedInAs` and the `switchAccount` link on the ready state.
 
-## [0.8.0] - 2026-10-21
+## \[0.8.0\] - 2026-10-21
 
 ### Added
 
@@ -251,7 +266,7 @@ Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package 
 - The `accept.wrong_account` label has new wording. `accept.wrong_account_as`, `accept.switchAccount` and `accept.cancel` are new labels.
 - `MembersIndex` rows include a `copy_link` action when the host maps `invitation.copyLink`.
 
-## [0.7.6] - 2026-10-20
+## \[0.7.6\] - 2026-10-20
 
 ### Fixed
 
@@ -265,7 +280,7 @@ Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package 
 
 - None. v0.7.6 is v0.7.5 with the `tey/mod` constraint of v0.7.4. Apps on v0.7.5 can update directly, and apps on v0.7.4 get everything in v0.7.5 (`LeaveWorkspace`, `MembersIndex`).
 
-## [0.7.5] - 2026-10-20
+## \[0.7.5\] - 2026-10-20
 
 ### Added
 
@@ -339,7 +354,7 @@ Run `php artisan vendor:publish --tag=concierge-migrations` (or let the package 
 
 **Full Changelog**: https://github.com/teylabs/concierge/compare/v0.7.0...v0.7.1
 
-## [0.7.0] - 2026-10-11
+## \[0.7.0\] - 2026-10-11
 
 Concierge is now built on [mod](https://mod.teylabs.com): one command wires its pages into your app. This release also brings early, opt-in parts of 0.8. An app that leaves the new `mode` key unset behaves exactly as on 0.6.
 
@@ -389,7 +404,7 @@ Concierge is now built on [mod](https://mod.teylabs.com): one command wires its 
 - Concierge requires `tey/mod` ^0.6.1. Mod lists the pages recipe as `mod:concierge/pages` (it was `mod:concierge-pages`); `php artisan concierge:pages` is unchanged. (#70, #76)
 - `AcceptInvitationMetadata` gains an optional `appName`, so existing code keeps working (#75).
 
-## [0.6.0] - 2026-10-11
+## \[0.6.0\] - 2026-10-11
 
 Registration gating, an admin-forced password reset and initials avatars, and two fewer dependencies.
 
@@ -419,7 +434,7 @@ Registration gating, an admin-forced password reset and initials avatars, and tw
 
 - Actions are plain classes, and every documented `::run(...)` call still works. Page props are plain `readonly` classes with unchanged output. The generated `types.ts` is byte-identical apart from the avatar fields. (#51)
 
-## [0.5.0] - 2026-10-11
+## \[0.5.0\] - 2026-10-11
 
 Concierge is public, installs with `composer require tey/concierge`, and is documented at https://concierge.teylabs.com. Apps that added this GitHub repository to Composer can remove that `repositories` entry.
 
@@ -433,13 +448,13 @@ Concierge is public, installs with `composer require tey/concierge`, and is docu
 - `composer lint` runs Pint in test mode (#56).
 - A development-only build dependency is updated: source-map-js 1.2.2 (#54).
 
-## [0.4.1] - 2026-10-04
+## \[0.4.1\] - 2026-10-04
 
 ### Security
 
 - Local login fails closed when a cached configuration disagrees with the running process. A configuration cache built under `APP_ENV=local` and served by a production process could previously offer and accept passwordless local login. Local login now requires both Laravel's environment and the process's own `APP_ENV` to be exactly `local`, and a missing value fails closed. Route registration, the login offer and a request-time check all use the same rule. A cached local development boot must supply `APP_ENV=local` through the runtime environment (#6, #7).
 
-## [0.4.0] - 2026-10-04
+## \[0.4.0\] - 2026-10-04
 
 ### Upgrading
 
@@ -454,7 +469,7 @@ Concierge is public, installs with `composer require tey/concierge`, and is docu
 
 - Resending a tenant invitation keeps the original `inviter_id`. The resender is the event's `actorId` (#4).
 
-## [0.3.0] - 2026-10-03
+## \[0.3.0\] - 2026-10-03
 
 ### Added
 
@@ -465,7 +480,7 @@ Concierge is public, installs with `composer require tey/concierge`, and is docu
   - Delivery isn't tenant-aware: apps on spatie/laravel-multitenancy list `DeliverTenantInvitation` in `not_tenant_aware_jobs`.
   
 
-## [0.2.0] - 2026-10-02
+## \[0.2.0\] - 2026-10-02
 
 ### Added
 
