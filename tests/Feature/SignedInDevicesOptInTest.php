@@ -4,6 +4,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Tey\Concierge\ConciergeServiceProvider;
+use Tey\Concierge\Exceptions\UnsupportedConfiguration;
 use Tey\Concierge\Http\Middleware\TrackSignedInDevice;
 
 // Devices are off by default: nothing is tracked on `web` and no sign-in listener runs, until the app turns them on or places the middleware.
@@ -32,4 +34,12 @@ it('tracks nothing until the app turns devices on or places the middleware', fun
     $this->post('/_tracked-login')->assertOk();
 
     expect(DB::table('signed_in_devices')->where('user_id', $user->id)->count())->toBe(1);
+});
+
+it('refuses to boot with devices on and membership off, since no migration would create the table', function () {
+    config()->set('concierge.features.membership', false);
+    config()->set('concierge.devices.enabled', true);
+
+    expect(fn () => app()->register(ConciergeServiceProvider::class, force: true))
+        ->toThrow(UnsupportedConfiguration::class, 'concierge.features.membership');
 });

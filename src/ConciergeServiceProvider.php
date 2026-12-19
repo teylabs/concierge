@@ -276,8 +276,15 @@ class ConciergeServiceProvider extends PackageServiceProvider
         // A reset through the emailed link proves the mailbox (README: Security).
         Event::listen(PasswordReset::class, VerifyEmailOnPasswordReset::class);
         RequestMemo::listen($this->app);
+        // Checked in every set-up app, so a devices block Concierge can't honour never boots quietly.
+        SignedInDevices::validate();
 
         if (! static::membershipEnabled()) {
+            // Concierge's migrations, signed_in_devices among them, run only with membership on.
+            if (SignedInDevices::enabled()) {
+                throw new UnsupportedConfiguration('concierge.devices.enabled needs concierge.features.membership, which runs the signed_in_devices migration. Turn membership on, or set concierge.devices.enabled to false.');
+            }
+
             return;
         }
 
@@ -362,11 +369,10 @@ class ConciergeServiceProvider extends PackageServiceProvider
 
     /**
      * Signed-in devices (opt-in): the concierge.devices middleware for an app to place, and with concierge.devices.enabled on, that middleware
-     * on `web` and the sign-in and sign-out listeners. A concierge.devices block Concierge can't honour stops the boot.
+     * on `web` and the sign-in and sign-out listeners.
      */
     protected function bootDevices(): void
     {
-        SignedInDevices::validate();
         $router = $this->app->make(Router::class);
         $router->aliasMiddleware('concierge.devices', TrackSignedInDevice::class);
 
