@@ -82,6 +82,7 @@ use Tey\Concierge\Support\SessionRecentAuthentication;
 use Tey\Concierge\Support\SupportAwareRecentAuthentication;
 use Tey\Concierge\Support\SupportSessions;
 use Tey\Concierge\Support\UserDeletionGuard;
+use Tey\Concierge\Tenancy\Console\RlsCheckCommand;
 use Tey\Concierge\Tenancy\Console\RlsRoleCommand;
 use Tey\Concierge\Tenancy\Rls;
 use Tey\Concierge\Tenancy\RuntimeGrants;
@@ -334,7 +335,7 @@ class ConciergeServiceProvider extends PackageServiceProvider
         $router->aliasMiddleware('concierge.two-factor', RequireTwoFactor::class);
 
         if ($this->app->runningInConsole()) {
-            $this->commands([RlsRoleCommand::class]);
+            $this->commands([RlsRoleCommand::class, RlsCheckCommand::class]);
         }
 
         if (! config('concierge.tenancy.rls.enabled', false)) {

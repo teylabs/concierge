@@ -125,3 +125,55 @@ it('previews the runtime role with --dry-run, then makes it', function () {
     DB::connection('pgsql')->statement('drop role concierge_rls_made');
     putenv('CONCIERGE_RLS_MADE_PASSWORD');
 });
+
+it('passes the readiness check only for a runtime role that cannot bypass RLS', function () {
+    Rls::protect(RLS_TABLE);
+    config()->set('concierge.tenancy.rls.except', array_values(array_diff(Rls::unprotected('runtime'), [RLS_TABLE])));
+
+    $this->artisan('concierge:rls:check', ['--json' => true])
+        ->expectsOutputToContain('"outcome": "ready"')->expectsOutputToContain('"role": "'.RLS_ROLE.'"')->assertSuccessful();
+
+    config()->set('concierge.tenancy.rls.connection', 'pgsql');
+    $this->artisan('concierge:rls:check')->expectsOutputToContain('is a superuser')->assertFailed();
+
+    config()->set('concierge.tenancy.rls.connection', 'runtime');
+    DB::connection('pgsql')->statement('alter table '.RLS_TABLE.' owner to '.RLS_ROLE);
+    $this->artisan('concierge:rls:check')->expectsOutputToContain('owns '.RLS_TABLE)->assertFailed();
+    DB::connection('pgsql')->statement('alter table '.RLS_TABLE.' owner to current_user');
+});
+
+it('sets up the runtime role from an owner that is not a superuser, as on a managed host', function () {
+    $admin = DB::connection('pgsql');
+    $admin->statement('drop role if exists concierge_rls_owner');
+    $admin->statement("create role concierge_rls_owner login createrole password 'owner-secret'");
+    $admin->statement('grant create on schema public to concierge_rls_owner');
+    $admin->statement('alter table '.RLS_TABLE.' owner to concierge_rls_owner');
+    $admin->statement('drop owned by '.RLS_ROLE);
+    $admin->statement('drop role '.RLS_ROLE);
+    config()->set('database.connections.owner', array_merge(config('database.connections.pgsql'), ['username' => 'concierge_rls_owner', 'password' => 'owner-secret']));
+    config()->set('concierge.tenancy.rls.admin_connection', 'owner');
+    config()->set('concierge.tenancy.rls.except', array_values(array_diff(Rls::unprotected('pgsql'), [RLS_TABLE])));
+    putenv('CONCIERGE_RLS_PROBE_PASSWORD=probe-secret');
+
+    try {
+        Rls::protect(RLS_TABLE);
+        // The suite's other tables belong to the superuser, as an injected owner's might on a managed host: they are named, not fatal.
+        $this->artisan('concierge:rls:role', ['role' => RLS_ROLE, '--password-env' => 'CONCIERGE_RLS_PROBE_PASSWORD'])
+            ->expectsOutputToContain('may not grant')->assertSuccessful();
+        $this->artisan('concierge:rls:check')->expectsOutputToContain('lacks SELECT, INSERT, UPDATE and DELETE')->assertFailed();
+
+        // Run again as their owner, as the warning says.
+        Rls::grantExisting(RLS_ROLE, $admin);
+        DB::purge('runtime');
+
+        $this->artisan('concierge:rls:check', ['--json' => true])->expectsOutputToContain('"outcome": "ready"')->assertSuccessful();
+        expect(Rls::within(1, fn (): array => DB::connection('runtime')->table(RLS_TABLE)->pluck('body')->all()))->toBe(['alpha']);
+    } finally {
+        DB::disconnect('owner');
+        DB::disconnect('runtime');
+        putenv('CONCIERGE_RLS_PROBE_PASSWORD');
+        $admin->statement('alter table '.RLS_TABLE.' owner to current_user');
+        $admin->statement('drop owned by concierge_rls_owner');
+        $admin->statement('drop role concierge_rls_owner');
+    }
+});
