@@ -1,0 +1,97 @@
+<?php
+
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
+use Tey\Concierge\Concierge;
+use Tey\Concierge\Tenancy\Rls;
+use Tey\Concierge\Tests\TestCase;
+use Workbench\App\Models\Workspace;
+
+// Real PostgreSQL only: the policies are enforced by the database, and a superuser (the suite's login) bypasses them,
+// so the app side connects as a runtime role made by Rls::grantRuntimeRole().
+const RLS_ROLE = 'concierge_rls_probe';
+const RLS_TABLE = 'rls_probe_notes';
+
+beforeEach(function () {
+    if (! TestCase::usesPostgres()) {
+        $this->markTestSkipped('Row-level security needs PostgreSQL (CONCIERGE_TEST_DB=pgsql).');
+    }
+
+    config()->set('concierge.tenancy.rls.enabled', true);
+    config()->set('concierge.tenancy.rls.connection', 'runtime');
+    config()->set('database.connections.runtime', array_merge(config('database.connections.pgsql'), ['username' => RLS_ROLE, 'password' => 'probe-secret']));
+
+    $admin = DB::connection('pgsql');
+    $admin->statement('drop table if exists '.RLS_TABLE);
+    $admin->statement('create table '.RLS_TABLE.' (id bigserial primary key, workspace_id bigint not null, body text not null)');
+    Rls::grantRuntimeRole(RLS_ROLE, 'probe-secret', $admin);
+    $admin->table(RLS_TABLE)->insert([['workspace_id' => 1, 'body' => 'alpha'], ['workspace_id' => 2, 'body' => 'beta']]);
+});
+
+afterEach(function () {
+    if (! TestCase::usesPostgres()) {
+        return;
+    }
+    DB::disconnect('runtime');
+    $admin = DB::connection('pgsql');
+    $admin->statement('drop table if exists '.RLS_TABLE);
+    $admin->statement('drop owned by '.RLS_ROLE);
+    $admin->statement('drop role if exists '.RLS_ROLE);
+});
+
+it('shows and accepts only the workspace the transaction carries, and nothing without one', function () {
+    expect(Rls::unprotected('runtime'))->toContain(RLS_TABLE);
+    Rls::protect(RLS_TABLE);
+    expect(Rls::unprotected('runtime'))->not->toContain(RLS_TABLE);
+
+    $runtime = DB::connection('runtime');
+    $bodies = fn (): array => $runtime->table(RLS_TABLE)->orderBy('id')->pluck('body')->all();
+
+    expect($bodies())->toBe([])
+        ->and(Rls::within(1, $bodies))->toBe(['alpha'])
+        ->and(Rls::within(2, $bodies))->toBe(['beta']);
+
+    // Nested: the inner workspace applies only inside, and the outer one comes back after.
+    expect(Rls::within(1, fn (): array => [Rls::within(2, $bodies), Rls::current(), $bodies()]))->toBe([['beta'], 1, ['alpha']]);
+
+    // The id is SET LOCAL: once the transaction ends, it is gone.
+    expect(Rls::current())->toBeNull();
+
+    expect(fn () => Rls::within(1, fn () => $runtime->table(RLS_TABLE)->insert(['workspace_id' => 2, 'body' => 'smuggled'])))
+        ->toThrow(QueryException::class);
+    expect(DB::connection('pgsql')->table(RLS_TABLE)->where('body', 'smuggled')->exists())->toBeFalse();
+});
+
+it('reports a runtime role that would bypass the policies, and passes the shaped one', function () {
+    Rls::protect(RLS_TABLE);
+    config()->set('concierge.tenancy.rls.connection', 'pgsql');
+    expect(implode("\n", Rls::problems()))->toContain('is a superuser');
+
+    config()->set('concierge.tenancy.rls.connection', 'runtime');
+    expect(array_filter(Rls::problems(), fn (string $problem): bool => str_contains($problem, RLS_ROLE)))->toBe([]);
+});
+
+it('runs a job-style callback inside the workspace with its id in the transaction', function () {
+    Rls::protect(RLS_TABLE);
+    $workspace = (new Workspace)->forceFill(['id' => 2]);
+
+    $seen = app(Concierge::class)->inWorkspace($workspace, fn (): array => [
+        app(Concierge::class)->context()->current()?->getKey(),
+        DB::connection('runtime')->table(RLS_TABLE)->pluck('body')->all(),
+    ]);
+
+    expect($seen)->toBe([2, ['beta']]);
+});
+
+it('runs a concierge.workspace route inside the current workspace\'s RLS transaction', function () {
+    Rls::protect(RLS_TABLE);
+    $owner = host_user('owner');
+    $acme = host_workspace('Acme', $owner);
+    $globex = host_workspace('Globex', host_user('globex-owner'));
+    DB::connection('pgsql')->table(RLS_TABLE)->delete();
+    DB::connection('pgsql')->table(RLS_TABLE)->insert([['workspace_id' => $acme->id, 'body' => 'acme'], ['workspace_id' => $globex->id, 'body' => 'globex']]);
+    Route::middleware(['web', 'auth', 'concierge.workspace'])->get('/_notes', fn () => DB::connection('runtime')->table(RLS_TABLE)->pluck('body')->all());
+
+    $this->actingAs($owner)->get('/_notes')->assertExactJson(['acme']);
+});

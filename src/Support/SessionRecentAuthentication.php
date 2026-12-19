@@ -9,10 +9,13 @@ use Tey\Concierge\Contracts\RecentAuthentication;
 
 /**
  * Reads Laravel's password confirmation timestamp (set by Fortify's
- * password.confirm), and only for the currently authenticated user.
+ * password.confirm), or a two-factor confirmation recorded with
+ * Concierge::confirmedTwoFactor(), and only for the currently authenticated user.
  */
 class SessionRecentAuthentication implements RecentAuthentication
 {
+    public const string TWO_FACTOR_KEY = 'concierge.two_factor_confirmed_at';
+
     public function __construct(protected AuthFactory $auth) {}
 
     public function confirmed(Member $user): bool
@@ -21,9 +24,10 @@ class SessionRecentAuthentication implements RecentAuthentication
             return false;
         }
 
-        $confirmedAt = (int) app(Session::class)->get('auth.password_confirmed_at', 0);
+        $session = app(Session::class);
+        $confirmedAt = max((int) $session->get('auth.password_confirmed_at', 0), (int) $session->get(self::TWO_FACTOR_KEY, 0));
         $timeout = (int) (config('concierge.recent_authentication_seconds') ?? config('auth.password_timeout', 10800));
 
-        return $confirmedAt > 0 && time() - $confirmedAt < $timeout;
+        return $confirmedAt > 0 && now()->getTimestamp() - $confirmedAt < $timeout;
     }
 }

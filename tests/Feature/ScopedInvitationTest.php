@@ -98,6 +98,13 @@ it('creates the scope table and its one-active-row index', function () {
         ->and($indexes)->toBe(['id unique', 'membership_id,scope_type,scope_id,active unique', 'scope_type,scope_id']);
 });
 
+it('marks scoped guest access when listing the guest\'s workspaces', function () {
+    join_scoped($this->workspace, $this->owner, $this->guest, $this->document);
+
+    expect(collect($this->concierge->workspacesOf($this->guest))->map(fn ($member) => [$member->workspace->name, $member->guest])->all())->toBe([['Acme', true]])
+        ->and(collect($this->concierge->workspacesOf($this->admin))->pluck('guest')->all())->toBe([false]);
+});
+
 it('lets a scoped guest reach only the scoped record and nothing workspace-wide', function () {
     Permission::query()->create(['name' => 'documents.edit', 'guard_name' => 'web']);
     $membership = join_scoped($this->workspace, $this->owner, $this->guest, $this->document);

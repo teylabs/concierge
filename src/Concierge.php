@@ -10,6 +10,7 @@ use SensitiveParameter;
 use Tey\Concierge\Contracts\BatchesMembershipReads;
 use Tey\Concierge\Contracts\GrantPolicy;
 use Tey\Concierge\Contracts\Member;
+use Tey\Concierge\Contracts\MembershipSource;
 use Tey\Concierge\Contracts\ScopedAccess;
 use Tey\Concierge\Contracts\Workspace;
 use Tey\Concierge\Contracts\WorkspaceContext;
@@ -24,9 +25,13 @@ use Tey\Concierge\Models\MembershipScope;
 use Tey\Concierge\Models\TenantInvitation;
 use Tey\Concierge\Support\AppScope;
 use Tey\Concierge\Support\ConciergeModels;
+use Tey\Concierge\Support\CurrentWorkspace;
 use Tey\Concierge\Support\MembershipDirectory;
 use Tey\Concierge\Support\Roles;
 use Tey\Concierge\Support\Scope;
+use Tey\Concierge\Support\SessionRecentAuthentication;
+use Tey\Concierge\Support\WorkspaceMember;
+use Tey\Concierge\Tenancy\Rls;
 
 class Concierge
 {
@@ -57,6 +62,60 @@ class Concierge
     public function context(): WorkspaceContext
     {
         return app(WorkspaceContext::class);
+    }
+
+    /**
+     * Runs the callback inside the workspace: it is the current workspace (and permission team), and with row-level security on, the
+     * callback runs in a transaction carrying the workspace's id. For queued jobs, commands and anything else outside a workspace request.
+     * The previous workspace is restored afterwards, also when the callback throws.
+     *
+     * @template TReturn
+     *
+     * @param  Closure(): TReturn  $callback
+     * @return TReturn
+     */
+    public function inWorkspace(Workspace $workspace, Closure $callback): mixed
+    {
+        return $this->context()->run($workspace, fn (): mixed => Rls::within((int) $workspace->getKey(), $callback));
+    }
+
+    /** True once the user has confirmed two-factor (Fortify's two_factor_confirmed_at). */
+    public function hasTwoFactor(Member $user): bool
+    {
+        return $user instanceof Model && $user->getAttribute('two_factor_confirmed_at') !== null;
+    }
+
+    /**
+     * Records that the signed-in user just confirmed a two-factor code, so
+     * concierge.fresh and RecentAuthentication count them as recently
+     * confirmed. Call it from the app's own two-factor confirm route.
+     */
+    public function confirmedTwoFactor(): void
+    {
+        session()->put(SessionRecentAuthentication::TWO_FACTOR_KEY, now()->getTimestamp());
+    }
+
+    /**
+     * Makes the workspace the user's current one for this session, as the
+     * concierge.workspace middleware reads it. Refused (AuthorizationException)
+     * unless the user is an active member, scoped guests included.
+     */
+    public function switchTo(Member $user, Workspace $workspace): void
+    {
+        $this->requireActiveMembership($user, $workspace);
+
+        app(CurrentWorkspace::class)->remember($workspace);
+    }
+
+    /**
+     * Every workspace the user is an active member of, scoped guest access
+     * included (WorkspaceMember::$guest), as the bound MembershipSource reads it.
+     *
+     * @return list<WorkspaceMember>
+     */
+    public function workspacesOf(Member $user): array
+    {
+        return app(MembershipSource::class)->workspacesOf($user);
     }
 
     /**
