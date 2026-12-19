@@ -148,6 +148,11 @@ it('sets up the runtime role from an owner that is not a superuser, as on a mana
     $admin->statement("create role concierge_rls_owner login createrole password 'owner-secret'");
     $admin->statement('grant create on schema public to concierge_rls_owner');
     $admin->statement('alter table '.RLS_TABLE.' owner to concierge_rls_owner');
+    // A view the owner made, and another role's table it may only pass SELECT on: the view is granted, the table is skipped, nothing throws.
+    $admin->statement('create view rls_probe_view as select id from '.RLS_TABLE);
+    $admin->statement('alter view rls_probe_view owner to concierge_rls_owner');
+    $admin->statement('create table "rls-probe-other" (id int)');
+    $admin->statement('grant select on "rls-probe-other" to concierge_rls_owner with grant option');
     $admin->statement('drop owned by '.RLS_ROLE);
     $admin->statement('drop role '.RLS_ROLE);
     config()->set('database.connections.owner', array_merge(config('database.connections.pgsql'), ['username' => 'concierge_rls_owner', 'password' => 'owner-secret']));
@@ -162,6 +167,9 @@ it('sets up the runtime role from an owner that is not a superuser, as on a mana
             ->expectsOutputToContain('may not grant')->assertSuccessful();
         $this->artisan('concierge:rls:check')->expectsOutputToContain('lacks SELECT, INSERT, UPDATE and DELETE')->assertFailed();
 
+        expect(DB::connection('runtime')->select('select id from rls_probe_view'))->toBe([])
+            ->and($admin->selectOne("select has_table_privilege('".RLS_ROLE."', '\"rls-probe-other\"', 'select') as granted")->granted)->toBeFalse();
+
         // Run again as their owner, as the warning says.
         Rls::grantExisting(RLS_ROLE, $admin);
         DB::purge('runtime');
@@ -172,6 +180,8 @@ it('sets up the runtime role from an owner that is not a superuser, as on a mana
         DB::disconnect('owner');
         DB::disconnect('runtime');
         putenv('CONCIERGE_RLS_PROBE_PASSWORD');
+        $admin->statement('drop view if exists rls_probe_view');
+        $admin->statement('drop table if exists "rls-probe-other"');
         $admin->statement('alter table '.RLS_TABLE.' owner to current_user');
         $admin->statement('drop owned by concierge_rls_owner');
         $admin->statement('drop role concierge_rls_owner');

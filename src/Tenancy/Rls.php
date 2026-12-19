@@ -316,9 +316,19 @@ final class Rls
      */
     private static function grant(Connection $db, string $role, string $schema): array
     {
-        $db->statement('grant usage on schema '.$schema.' to '.$role);
+        $name = $db->getPdo()->quote(trim($schema, '"'));
         $skipped = [];
-        $objects = $db->select("select c.relname as name, c.relkind as kind, has_table_privilege(c.oid, 'select with grant option') as grantable from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = ".$db->getPdo()->quote(trim($schema, '"'))." and c.relkind in ('r', 'p', 'S') order by c.relname");
+        if ($db->selectOne('select has_schema_privilege('.$name.", 'usage with grant option') as grantable")->grantable) {
+            $db->statement('grant usage on schema '.$schema.' to '.$role);
+        } else {
+            $skipped[] = 'schema '.trim($schema, '"');
+        }
+        // Every relation the old "all tables in schema" grant covered (tables, partitions, views, materialized views, foreign tables) and the
+        // sequences, each only when this login holds the grant option for every privilege it is about to grant.
+        $grantable = static fn (string $check, array $privileges): string => implode(' and ', array_map(fn (string $privilege): string => $check."(c.oid, '".$privilege." with grant option')", $privileges));
+        $objects = $db->select('select c.relname as name, c.relkind as kind, case when c.relkind = \'S\' then '.$grantable('has_sequence_privilege', ['usage', 'select', 'update'])
+            .' else '.$grantable('has_table_privilege', ['select', 'insert', 'update', 'delete']).' end as grantable'
+            .' from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = '.$name." and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S') order by c.relname");
         foreach ($objects as $object) {
             if (! $object->grantable) {
                 $skipped[] = $object->name;
@@ -326,8 +336,8 @@ final class Rls
                 continue;
             }
             $db->statement($object->kind === 'S'
-                ? 'grant usage, select, update on sequence '.$schema.'.'.self::identifier($object->name).' to '.$role
-                : 'grant select, insert, update, delete on table '.$schema.'.'.self::identifier($object->name).' to '.$role);
+                ? 'grant usage, select, update on sequence '.$schema.'.'.self::quoted($object->name).' to '.$role
+                : 'grant select, insert, update, delete on table '.$schema.'.'.self::quoted($object->name).' to '.$role);
         }
         $db->statement('alter default privileges for role current_user in schema '.$schema.' grant select, insert, update, delete on tables to '.$role);
         $db->statement('alter default privileges for role current_user in schema '.$schema.' grant usage, select, update on sequences to '.$role);
@@ -399,6 +409,12 @@ final class Rls
         $driver = config('database.connections.'.$connection.'.driver');
 
         return is_string($driver) ? $driver : null;
+    }
+
+    /** Any catalog name, quoted, for names read from the database rather than given by the app. */
+    private static function quoted(string $name): string
+    {
+        return '"'.str_replace('"', '""', $name).'"';
     }
 
     private static function identifier(string $name): string
