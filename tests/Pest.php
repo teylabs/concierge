@@ -15,6 +15,7 @@ use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Support\GrantSet;
 use Tey\Concierge\Support\IssuedInvitation;
 use Tey\Concierge\Tests\AppMode\AppModeTestCase;
+use Tey\Concierge\Tests\Devices\DevicesTestCase;
 use Tey\Concierge\Tests\Fortify\FortifyAppWideTestCase;
 use Tey\Concierge\Tests\Fortify\FortifyTestCase;
 use Tey\Concierge\Tests\Import\ImportTestCase;
@@ -53,6 +54,8 @@ uses(ImportTestCase::class, RefreshDatabase::class)->in('Import');
 // Support access adds its own tables, so DatabaseMigrations (see AppModeTestCase).
 uses(SupportAccessTestCase::class, DatabaseMigrations::class)->in('SupportAccess');
 uses(RefreshDatabase::class)->in('Feature');
+// Signed-in devices turned on at boot, with file sessions of their own (see DevicesTestCase).
+uses(DevicesTestCase::class, RefreshDatabase::class)->in('Devices');
 uses(TestCase::class, RefreshDatabase::class)->in('Boost');
 // No RefreshDatabase: on a shared PostgreSQL database whichever class migrates first decides the
 // schema, and this one boots without the tenant migration. It must not touch the database.

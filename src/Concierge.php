@@ -4,8 +4,10 @@ namespace Tey\Concierge;
 
 use Closure;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use SensitiveParameter;
 use Tey\Concierge\Contracts\BatchesMembershipReads;
 use Tey\Concierge\Contracts\GrantPolicy;
@@ -16,6 +18,9 @@ use Tey\Concierge\Contracts\Workspace;
 use Tey\Concierge\Contracts\WorkspaceContext;
 use Tey\Concierge\Data\UI\UserAvatar;
 use Tey\Concierge\Data\UI\UserColumn;
+use Tey\Concierge\Devices\Device;
+use Tey\Concierge\Devices\DeviceSignOut;
+use Tey\Concierge\Devices\SignedInDevices;
 use Tey\Concierge\Enums\Mode;
 use Tey\Concierge\Enums\WorkspaceEngine;
 use Tey\Concierge\Exceptions\UnsupportedConfiguration;
@@ -32,6 +37,7 @@ use Tey\Concierge\Support\MembershipDirectory;
 use Tey\Concierge\Support\Roles;
 use Tey\Concierge\Support\Scope;
 use Tey\Concierge\Support\SessionRecentAuthentication;
+use Tey\Concierge\Support\UserSessions;
 use Tey\Concierge\Support\WorkspaceMember;
 use Tey\Concierge\Tenancy\Rls;
 
@@ -97,6 +103,54 @@ class Concierge
     public function confirmedTwoFactor(Member $user): void
     {
         session()->put(SessionRecentAuthentication::TWO_FACTOR_KEY, ['user' => (string) $user->getKey(), 'at' => now()->getTimestamp()]);
+    }
+
+    /**
+     * The user's signed-in devices (concierge.devices), most recently seen
+     * first: every session seen within the session lifetime, with this
+     * request's own marked current.
+     *
+     * @return list<Device>
+     */
+    public function devicesOf(Member&Authenticatable $user): array
+    {
+        return SignedInDevices::list($user->getAuthIdentifier(), $this->sessionId());
+    }
+
+    /**
+     * Signs one of the user's other devices out, by its Device::$id. Put the
+     * route behind concierge.fresh. A remembered device also cycles the
+     * user's remember-me token, so their other devices ask them to sign in
+     * again next time.
+     */
+    public function signOutDevice(Member&Authenticatable $user, int $deviceId): DeviceSignOut
+    {
+        return SignedInDevices::signOut($user, $deviceId, $this->sessionId());
+    }
+
+    /**
+     * Signs out every device of the user's but this request's, and cycles
+     * their remember-me token, in one transaction (the caller's too, such as
+     * a password change). Returns how many signed-in sessions ended.
+     */
+    public function signOutOtherDevices(Member&Authenticatable $user): int
+    {
+        return DB::transaction(function () use ($user): int {
+            UserSessions::cycleRememberToken($user);
+            if (method_exists($user, 'save')) {
+                $user->save();
+            }
+
+            return SignedInDevices::endAll($user, $this->sessionId());
+        });
+    }
+
+    /** This request's session id, when it has a session. */
+    private function sessionId(): ?string
+    {
+        $request = request();
+
+        return $request->hasSession() ? $request->session()->getId() : null;
     }
 
     /**
