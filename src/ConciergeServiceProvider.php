@@ -43,6 +43,7 @@ use Tey\Concierge\Contracts\PageResponder;
 use Tey\Concierge\Contracts\RecentAuthentication;
 use Tey\Concierge\Contracts\ScopedAccess;
 use Tey\Concierge\Contracts\WorkspaceContext;
+use Tey\Concierge\Devices\SignedInDevices;
 use Tey\Concierge\Enums\Mode;
 use Tey\Concierge\Enums\WorkspaceEngine;
 use Tey\Concierge\Exceptions\UnsupportedConfiguration;
@@ -56,6 +57,7 @@ use Tey\Concierge\Http\Middleware\RequireActiveMembership;
 use Tey\Concierge\Http\Middleware\RequireFreshAuthentication;
 use Tey\Concierge\Http\Middleware\RequireScopedAccess;
 use Tey\Concierge\Http\Middleware\RequireTwoFactor;
+use Tey\Concierge\Http\Middleware\TrackSignedInDevice;
 use Tey\Concierge\Http\Middleware\UseCurrentWorkspace;
 use Tey\Concierge\Http\Middleware\WithinWorkspaceRls;
 use Tey\Concierge\Install\AppInspector;
@@ -129,7 +131,7 @@ class ConciergeServiceProvider extends PackageServiceProvider
     /** Runs before the package's migrations are booted, so these are published and run as before. */
     protected function configureSetUpPackage(Package $package): void
     {
-        $package->hasMigrations(['create_concierge_tables', 'create_concierge_user_accounts_table', 'update_concierge_invitations_with_message', 'update_concierge_invitations_with_acceptor', 'update_concierge_invitations_with_scope', 'update_concierge_tables_to_plain_names', 'update_invitations_with_send_failed_at']);
+        $package->hasMigrations(['create_concierge_tables', 'create_concierge_user_accounts_table', 'update_concierge_invitations_with_message', 'update_concierge_invitations_with_acceptor', 'update_concierge_invitations_with_scope', 'update_concierge_tables_to_plain_names', 'update_invitations_with_send_failed_at', 'create_signed_in_devices_table']);
 
         if (static::tenantInvitationsEnabled()) {
             $package->hasMigrations(['create_concierge_tenant_invitations_table', 'update_concierge_tenant_invitations_to_owner_invitations']);
@@ -274,8 +276,15 @@ class ConciergeServiceProvider extends PackageServiceProvider
         // A reset through the emailed link proves the mailbox (README: Security).
         Event::listen(PasswordReset::class, VerifyEmailOnPasswordReset::class);
         RequestMemo::listen($this->app);
+        // Checked in every set-up app, so a devices block Concierge can't honour never boots quietly.
+        SignedInDevices::validate();
 
         if (! static::membershipEnabled()) {
+            // Concierge's migrations, signed_in_devices among them, run only with membership on.
+            if (SignedInDevices::enabled()) {
+                throw new UnsupportedConfiguration('concierge.devices.enabled needs concierge.features.membership, which runs the signed_in_devices migration. Turn membership on, or set concierge.devices.enabled to false.');
+            }
+
             return;
         }
 
@@ -283,6 +292,7 @@ class ConciergeServiceProvider extends PackageServiceProvider
         $this->app->make(Router::class)->aliasMiddleware('concierge.active', EnsureAccountActive::class);
         $this->app->make(Router::class)->aliasMiddleware('concierge.scoped', RequireScopedAccess::class);
         $this->bootTenancy();
+        $this->bootDevices();
         Event::listen(Validated::class, RefuseDeactivatedUser::class);
         Event::listen(Login::class, [InvitationHandoff::class, 'resume']);
         // The handoff encrypts itself, so a host's cookie encryption must leave it alone.
@@ -355,6 +365,29 @@ class ConciergeServiceProvider extends PackageServiceProvider
         // Read now: migrate --database makes the migrator the default connection.
         $grants = new RuntimeGrants(Rls::connection());
         Event::listen([MigrationsEnded::class, NoPendingMigrations::class], [$grants, 'handle']);
+    }
+
+    /**
+     * Signed-in devices (opt-in): the concierge.devices middleware for an app to place, and with concierge.devices.enabled on, that middleware
+     * on `web` and the sign-in and sign-out listeners.
+     */
+    protected function bootDevices(): void
+    {
+        $router = $this->app->make(Router::class);
+        $router->aliasMiddleware('concierge.devices', TrackSignedInDevice::class);
+
+        if (! SignedInDevices::enabled()) {
+            return;
+        }
+
+        // Through the HTTP kernel when there is one, as for the support session guard.
+        $router->pushMiddlewareToGroup('web', TrackSignedInDevice::class);
+        $this->callAfterResolving(HttpKernel::class, function (HttpKernel $kernel): void {
+            if ($kernel instanceof Kernel) {
+                $kernel->appendMiddlewareToGroup('web', TrackSignedInDevice::class);
+            }
+        });
+        SignedInDevices::listen($this->app->make('events'));
     }
 
     /**

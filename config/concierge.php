@@ -187,6 +187,22 @@ return [
     ],
 
     /*
+     * Signed-in devices: one signed_in_devices row per signed-in session, so a
+     * user can see where they are signed in and sign a device out. Off until
+     * enabled, which adds the concierge.devices middleware to `web` and
+     * listens for sign-in and sign-out. Each signed-in request reads one
+     * revocation mark from the cache store (store; null means the default)
+     * and writes the device's last-seen time at most every touch_minutes.
+     * country_header is null or 'CF-IPCountry', read only behind Cloudflare.
+     */
+    'devices' => [
+        'enabled' => false,
+        'touch_minutes' => 5,
+        'country_header' => null,
+        'store' => null,
+    ],
+
+    /*
      * PostgreSQL row-level security, a second tenant lock under the app's own
      * workspace scoping. Off by default and a no-op on other databases. With it
      * on, protect each workspace table in a migration with Rls::protect(), add
