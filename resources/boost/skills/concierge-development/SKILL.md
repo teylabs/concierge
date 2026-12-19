@@ -51,6 +51,7 @@ App-wide mode:
 
 - `InviteUser`, `ChangeUserRoles`, `RemoveUser`, `UpdateUser`, `DeactivateUser`, `RestoreUser` and `ForcePasswordReset`; `EstablishOwner::run($owner)` makes the first owner.
 - From the command line: `concierge:invite <email> --role=admin --as=<actor email>`, `concierge:roles <email> --role=member --as=<actor email>`, `concierge:deactivate <email> --as=<actor email> --reason="…"` and `concierge:restore <email> --as=<actor email>`. Each takes `--dry-run` and `--json`.
+- Row-level security (PostgreSQL, opt-in with `tenancy.rls.enabled`): protect workspace tables in a migration with `Tey\Concierge\Tenancy\Rls::protect('table')`, put app workspace routes behind the `concierge.workspace` middleware group, run jobs and tools through `Concierge::inWorkspace($workspace, fn () => ...)`, and make the runtime role with `concierge:rls:role <role> --password-env=DB_RUNTIME_PASSWORD --database=<admin connection>`.
 
 Tenant invitations (a platform owner invites someone to their own new workspace): `InviteTenant`, `ResendTenantInvitation`, `RevokeTenantInvitation`, `InspectTenantInvitation` and `AcceptTenantInvitation`.
 

@@ -171,6 +171,44 @@ return [
 
     'recent_authentication_seconds' => null,
 
+    // Where concierge.fresh sends a user who hasn't confirmed recently. The route returns them to the intended URL.
+    'fresh_check_route' => 'password.confirm',
+
+    /*
+     * Required two-factor, enforced by the concierge.two-factor middleware on
+     * the routes the app puts it on. A user has two-factor once their
+     * two_factor_confirmed_at column (Fortify's) is set. setup_route names the
+     * app's page where they turn it on; it and the routes in allow still pass.
+     */
+    'two_factor' => [
+        'required' => false,
+        'setup_route' => null,
+        'allow' => ['logout', 'password.confirm', 'password.confirm.store', 'password.confirmation', 'two-factor.*', 'verification.*'],
+    ],
+
+    /*
+     * PostgreSQL row-level security, a second tenant lock under the app's own
+     * workspace scoping. Off by default and a no-op on other databases. With it
+     * on, protect each workspace table in a migration with Rls::protect(), add
+     * the concierge.rls middleware after concierge.member, run jobs through
+     * Concierge::inWorkspace(), and connect the app as a runtime role made by
+     * php artisan concierge:rls:role (not the tables' owner, no BYPASSRLS).
+     */
+    'tenancy' => [
+        'rls' => [
+            'enabled' => false,
+            // The runtime connection the app queries through; null means the default.
+            'connection' => null,
+            // The owner (migrator) connection; concierge:rls:role runs on it.
+            'admin_connection' => null,
+            // The transaction setting and policy name. A kit app keeps 'kit.workspace_id' and 'kit_workspace'.
+            'setting' => 'concierge.workspace_id',
+            'policy' => 'workspace_isolation',
+            // Workspace tables the guard should not report as unprotected.
+            'except' => [],
+        ],
+    ],
+
     /*
      * Who may create an account through the app's registration form. Modes:
      * open (anyone), domains (an email on one of the domains, or a valid

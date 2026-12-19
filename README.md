@@ -254,6 +254,19 @@ Restores a deactivated user as the `--as` user: the same `RestoreUser` action th
 
 `user` carries `id` and `email`. Outcomes: `restored`; dry-run: `would_restore`. Refusal `code`s: `missing_actor`, `unknown_actor`, `unknown_user`, `unsupported_configuration`, `database`, and the action's own (`not_deactivated`, `self`, `rank`, `not_manager`, `not_member`, `last_owner`, plus the account guard's).
 
+### `concierge:rls:role {role}`
+
+Creates or updates the runtime role an app connects as under row-level security, with no `BYPASSRLS`, and grants it the app's tables. Migrations grant new tables to it again. PostgreSQL only. See [Workspace Routes and Row-Level Security](#workspace-routes-and-row-level-security).
+
+| Option | Behaviour |
+| --- | --- |
+| `--password-env=<name>` | The environment variable holding the role's password, never an argument; default `DB_RUNTIME_PASSWORD`. |
+| `--database=<connection>` | The admin (owner) connection it runs on; default `tenancy.rls.admin_connection`, then the default connection. |
+| `--dry-run` | Report whether the role would be created or updated, without changing anything. |
+| `--json` | `{role, connection, outcome, warnings}`; refusals: `{error, code}`. |
+
+Outcomes: `created`, `updated`; dry-run: `would_create`, `would_update`. Refusal `code`s: `unsupported_driver`, `database`.
+
 ## Usage
 
 ### Membership
@@ -269,6 +282,16 @@ When the wrong account opens an invitation, the page names both emails and offer
 `DeactivateUser::run($actor, $user, reason: 'Left the company')` takes a user's access away and keeps their history; `RestoreUser::run($actor, $user)` gives it back. The state lives on the user's `account_statuses` row, not on the users table, so your own queries are untouched: filter on `status` when you want to hide deactivated people. The same rules as removal apply through the `AccountPolicy` and `AccountGuard`: not yourself, not the last owner, not someone of equal or higher rank. Roles and, in workspace mode, memberships stay as they are, so restoring brings back exactly what the user had, with no new invitation. A listener on Laravel's `Validated` event refuses a deactivated user with "This account is deactivated." on the `email` key once their credentials check out, which covers Fortify, the starter kits and `Auth::attempt`. Add the `concierge.active` middleware after your authentication middleware (for example `['auth:sanctum', 'concierge.active']`) to sign out a deactivated user on their next request; token requests get a 403 and the tokens are kept, so they work again after a restore. Deactivating also deletes the user's sessions when they live in the `database` driver and cycles the remember-me token; with other drivers the middleware ends the session. Workspace mode has no app-wide roles, so bind your own `AccountPolicy` to say who may deactivate. Listen to `UserDeactivated` and `UserRestored`.
 
 `ForcePasswordReset::run($actor, $membership, resetTwoFactor: true)` locks an account down when it may be compromised: the password becomes one nobody knows, the remember-me token is cycled, two-factor is cleared when asked, and the person receives a reset link through your password broker. The same manager and rank rules apply as for suspending, and never to yourself. With the `database` session driver the person's sessions are deleted; with any other driver, add Laravel's `AuthenticateSession` middleware so their sessions end when the password hash changes. API tokens are untouched; listen to `PasswordResetForced`. In app-wide mode pass the user instead of a membership, `ForcePasswordReset::run($actor, $user)`: the rules are those of `DeactivateUser`, a deactivated account is refused, and `PasswordResetForced` carries a null `workspaceId` and `membershipId` (so does the `membership` on the result).
+
+### Workspace Routes and Row-Level Security
+
+For your own workspace routes, `concierge.workspace` is one middleware group: the session's current workspace (as the member routes use it), `concierge.member`, then `concierge.rls`. Switch the session's workspace with `Concierge::switchTo($user, $workspace)`, which refuses (an `AuthorizationException`) anyone who isn't an active member; `Concierge::workspacesOf($user)` lists a user's workspaces for a switcher, each a `WorkspaceMember` whose `guest` is true for scoped guest access. Outside HTTP (a job, a command, an MCP tool), run code with `Concierge::inWorkspace($workspace, fn () => ...)`.
+
+PostgreSQL row-level security is a second lock under your own workspace scoping, off by default (`tenancy.rls.enabled`) and a no-op on other databases. Protect each workspace table in a migration with `Tey\Concierge\Tenancy\Rls::protect('notes')` (it runs on `tenancy.rls.admin_connection` when set, or a `connection:` you pass), make the app's runtime role with `php artisan concierge:rls:role app_runtime --password-env=DB_RUNTIME_PASSWORD` (not the tables' owner, no `BYPASSRLS`), and connect the app as that role. Inside `concierge.rls`, `inWorkspace()` or `Rls::within($id, ...)`, the transaction carries the workspace id and the database shows and accepts only that workspace's rows; outside them a protected table shows nothing. `Rls::problems()` reports a runtime role that would bypass the policies and workspace tables left unprotected. A kit app keeps its policies with `tenancy.rls.setting` set to `kit.workspace_id` and `tenancy.rls.policy` to `kit_workspace`.
+
+### Account Security
+
+`concierge.two-factor` sends a signed-in user without confirmed two-factor (Fortify's `two_factor_confirmed_at`) to your setup page when `two_factor.required` is on; set `two_factor.setup_route` to that page's route name. The setup page, anything below its path and the routes in `two_factor.allow` still pass, and JSON requests get a 403. `concierge.fresh` guards a sensitive route: it passes when `RecentAuthentication` counts the user as recently confirmed, and otherwise sends them to `fresh_check_route` (default `password.confirm`) and back, with a 423 for JSON. A password confirmation counts, and so does a two-factor code your own confirm route accepts and records with `Concierge::confirmedTwoFactor($user)`, for `recent_authentication_seconds` (default Laravel's `auth.password_timeout`). Both middleware fail closed when their route is missing.
 
 ### Routes
 

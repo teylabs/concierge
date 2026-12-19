@@ -9,6 +9,12 @@ use Illuminate\Auth\Events\Validated;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Cookie\Middleware\EncryptCookies;
+use Illuminate\Database\Events\MigrationsEnded;
+use Illuminate\Database\Events\NoPendingMigrations;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Database\Events\TransactionCommitted;
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Http\Request;
@@ -47,7 +53,11 @@ use Tey\Concierge\Http\Middleware\EnsureAccountActive;
 use Tey\Concierge\Http\Middleware\GuardSupportSession;
 use Tey\Concierge\Http\Middleware\RefuseDuringSupportSession;
 use Tey\Concierge\Http\Middleware\RequireActiveMembership;
+use Tey\Concierge\Http\Middleware\RequireFreshAuthentication;
 use Tey\Concierge\Http\Middleware\RequireScopedAccess;
+use Tey\Concierge\Http\Middleware\RequireTwoFactor;
+use Tey\Concierge\Http\Middleware\UseCurrentWorkspace;
+use Tey\Concierge\Http\Middleware\WithinWorkspaceRls;
 use Tey\Concierge\Install\AppInspector;
 use Tey\Concierge\Kit\KitMembershipSource;
 use Tey\Concierge\Kit\KitWorkspaceContext;
@@ -72,6 +82,9 @@ use Tey\Concierge\Support\SessionRecentAuthentication;
 use Tey\Concierge\Support\SupportAwareRecentAuthentication;
 use Tey\Concierge\Support\SupportSessions;
 use Tey\Concierge\Support\UserDeletionGuard;
+use Tey\Concierge\Tenancy\Console\RlsRoleCommand;
+use Tey\Concierge\Tenancy\Rls;
+use Tey\Concierge\Tenancy\RuntimeGrants;
 
 class ConciergeServiceProvider extends PackageServiceProvider
 {
@@ -269,6 +282,7 @@ class ConciergeServiceProvider extends PackageServiceProvider
         $this->app->make(Router::class)->aliasMiddleware('concierge.member', RequireActiveMembership::class);
         $this->app->make(Router::class)->aliasMiddleware('concierge.active', EnsureAccountActive::class);
         $this->app->make(Router::class)->aliasMiddleware('concierge.scoped', RequireScopedAccess::class);
+        $this->bootTenancy();
         Event::listen(Validated::class, RefuseDeactivatedUser::class);
         Event::listen(Login::class, [InvitationHandoff::class, 'resume']);
         // The handoff encrypts itself, so a host's cookie encryption must leave it alone.
@@ -304,6 +318,43 @@ class ConciergeServiceProvider extends PackageServiceProvider
             $this->commands([DeactivateUserCommand::class, ImportMembersCommand::class, InstallCommand::class, InviteCommand::class, OwnersCommand::class, PagesCommand::class, RestoreUserCommand::class, RolesCommand::class, SyncRolesCommand::class]);
             ConciergeScaffolds::register();
         }
+    }
+
+    /**
+     * Row-level security (opt-in, PostgreSQL only): the concierge.rls middleware, the runtime role command, the remembered transaction setting
+     * kept honest, and the runtime role granted again after every migrate.
+     */
+    protected function bootTenancy(): void
+    {
+        $router = $this->app->make(Router::class);
+        $router->aliasMiddleware('concierge.rls', WithinWorkspaceRls::class);
+        // One name for an app's workspace routes: the session's current workspace, an active membership in it, and RLS for the request.
+        $router->middlewareGroup('concierge.workspace', [UseCurrentWorkspace::class, 'concierge.member', 'concierge.rls']);
+        $router->aliasMiddleware('concierge.fresh', RequireFreshAuthentication::class);
+        $router->aliasMiddleware('concierge.two-factor', RequireTwoFactor::class);
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([RlsRoleCommand::class]);
+        }
+
+        if (! config('concierge.tenancy.rls.enabled', false)) {
+            return;
+        }
+
+        // A new outermost transaction, the outermost commit and any rollback can change the setting behind Rls's back, as can raw SQL that names it.
+        Event::listen([TransactionBeginning::class, TransactionCommitted::class, TransactionRolledBack::class], static function (TransactionBeginning|TransactionCommitted|TransactionRolledBack $event): void {
+            if ($event instanceof TransactionRolledBack || $event->connection->transactionLevel() <= ($event instanceof TransactionBeginning ? 1 : 0)) {
+                Rls::forget($event->connection);
+            }
+        });
+        Event::listen(QueryExecuted::class, static function (QueryExecuted $query): void {
+            if (Rls::touches($query->sql)) {
+                Rls::forget($query->connection);
+            }
+        });
+        // Read now: migrate --database makes the migrator the default connection.
+        $grants = new RuntimeGrants(Rls::connection());
+        Event::listen([MigrationsEnded::class, NoPendingMigrations::class], [$grants, 'handle']);
     }
 
     /**
