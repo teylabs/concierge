@@ -107,11 +107,12 @@ final class Rls
 
     /**
      * Migration helper, run after the table exists: enables and forces row-level security on `$table` and (re)creates the workspace policy. Idempotent.
-     * A no-op while RLS is off or the migration connection is not PostgreSQL. Run migrations as the owner (the migrator/admin connection).
+     * A no-op while RLS is off or the connection is not PostgreSQL. Runs on `$connection`, else concierge.tenancy.rls.admin_connection, else the
+     * default connection (which `migrate --database` sets): the tables' owner, never the runtime role.
      */
-    public static function protect(string $table, string $column = 'workspace_id', ?string $policy = null): void
+    public static function protect(string $table, string $column = 'workspace_id', ?string $policy = null, ?string $connection = null): void
     {
-        $db = DB::connection();
+        $db = self::owner($connection);
         if (! config('concierge.tenancy.rls.enabled', false) || $db->getDriverName() !== 'pgsql') {
             return;
         }
@@ -125,10 +126,18 @@ final class Rls
         $db->statement('create policy '.self::identifier($policy).' on '.$t.' using ('.$match.') with check ('.$match.')');
     }
 
-    /** The reverse of protect(), for a migration's down(). */
-    public static function unprotect(string $table, ?string $policy = null): void
+    /** The connection protect() and unprotect() alter tables on. */
+    private static function owner(?string $connection): Connection
     {
-        $db = DB::connection();
+        $name = $connection ?? config('concierge.tenancy.rls.admin_connection');
+
+        return DB::connection(is_string($name) ? $name : null);
+    }
+
+    /** The reverse of protect(), for a migration's down(). */
+    public static function unprotect(string $table, ?string $policy = null, ?string $connection = null): void
+    {
+        $db = self::owner($connection);
         if ($db->getDriverName() !== 'pgsql') {
             return;
         }

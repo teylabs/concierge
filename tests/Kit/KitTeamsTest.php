@@ -7,6 +7,7 @@ use Spatie\Permission\Models\Role;
 use Tey\Concierge\Actions\EstablishWorkspace;
 use Tey\Concierge\Actions\InviteMember;
 use Tey\Concierge\Actions\SyncRoleDefinitions;
+use Tey\Concierge\Concierge;
 use Tey\Concierge\Contracts\MembershipSource;
 use Tey\Concierge\Contracts\WorkspaceContext;
 use Tey\Concierge\Exceptions\UnsupportedConfiguration;
@@ -245,4 +246,11 @@ it('shows the workspace engine in about', function () {
     Artisan::call('about', ['--only' => 'concierge', '--json' => true]);
 
     expect(json_decode(Artisan::output(), true)['concierge'])->toMatchArray(['mode' => 'workspaces', 'workspace_engine' => 'kit']);
+});
+
+it('refuses Concierge::switchTo, since the kit keeps its own current team', function () {
+    $team = kit_team('Acme', ['owner' => TeamRole::Owner]);
+    $owner = User::query()->where('email', 'owner@example.test')->first();
+
+    expect(fn () => app(Concierge::class)->switchTo($owner, $team))->toThrow(UnsupportedConfiguration::class, 'current_team_id');
 });

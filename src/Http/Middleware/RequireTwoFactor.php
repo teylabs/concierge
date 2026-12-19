@@ -45,7 +45,7 @@ class RequireTwoFactor
         $setup = '/'.trim((string) parse_url(route($route), PHP_URL_PATH), '/');
         $path = '/'.trim($request->path(), '/');
 
-        if ($path === $setup || str_starts_with($path, rtrim($setup, '/').'/') || $request->routeIs(...(array) config('concierge.two_factor.allow', []))) {
+        if ($path === $setup || ($setup !== '/' && str_starts_with($path, $setup.'/')) || $request->routeIs(...(array) config('concierge.two_factor.allow', []))) {
             return $next($request);
         }
 

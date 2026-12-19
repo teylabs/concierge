@@ -17,6 +17,8 @@ use Tey\Concierge\Contracts\WorkspaceContext;
 use Tey\Concierge\Data\UI\UserAvatar;
 use Tey\Concierge\Data\UI\UserColumn;
 use Tey\Concierge\Enums\Mode;
+use Tey\Concierge\Enums\WorkspaceEngine;
+use Tey\Concierge\Exceptions\UnsupportedConfiguration;
 use Tey\Concierge\Http\ConciergeRoutes;
 use Tey\Concierge\Models\Account;
 use Tey\Concierge\Models\Invitation;
@@ -86,22 +88,29 @@ class Concierge
     }
 
     /**
-     * Records that the signed-in user just confirmed a two-factor code, so
+     * Records that the user just confirmed a two-factor code, so
      * concierge.fresh and RecentAuthentication count them as recently
-     * confirmed. Call it from the app's own two-factor confirm route.
+     * confirmed. The proof names the user, so it never counts for another
+     * account signed in on the same session. Call it from the app's own
+     * two-factor confirm route.
      */
-    public function confirmedTwoFactor(): void
+    public function confirmedTwoFactor(Member $user): void
     {
-        session()->put(SessionRecentAuthentication::TWO_FACTOR_KEY, now()->getTimestamp());
+        session()->put(SessionRecentAuthentication::TWO_FACTOR_KEY, ['user' => (string) $user->getKey(), 'at' => now()->getTimestamp()]);
     }
 
     /**
      * Makes the workspace the user's current one for this session, as the
      * concierge.workspace middleware reads it. Refused (AuthorizationException)
-     * unless the user is an active member, scoped guests included.
+     * unless the user is an active member, scoped guests included. Concierge's
+     * own workspaces only: the kit engine keeps its own current team.
      */
     public function switchTo(Member $user, Workspace $workspace): void
     {
+        if (WorkspaceEngine::configured() === WorkspaceEngine::Kit) {
+            throw new UnsupportedConfiguration("Concierge::switchTo() remembers Concierge's own workspaces; with concierge.workspaces.engine = 'kit' the kit's current_team_id decides the current team, so switch it there.");
+        }
+
         $this->requireActiveMembership($user, $workspace);
 
         app(CurrentWorkspace::class)->remember($workspace);

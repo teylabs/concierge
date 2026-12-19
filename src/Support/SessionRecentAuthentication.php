@@ -25,7 +25,9 @@ class SessionRecentAuthentication implements RecentAuthentication
         }
 
         $session = app(Session::class);
-        $confirmedAt = max((int) $session->get('auth.password_confirmed_at', 0), (int) $session->get(self::TWO_FACTOR_KEY, 0));
+        $twoFactor = $session->get(self::TWO_FACTOR_KEY);
+        $twoFactorAt = is_array($twoFactor) && ($twoFactor['user'] ?? null) === (string) $user->getKey() ? (int) ($twoFactor['at'] ?? 0) : 0;
+        $confirmedAt = max((int) $session->get('auth.password_confirmed_at', 0), $twoFactorAt);
         $timeout = (int) (config('concierge.recent_authentication_seconds') ?? config('auth.password_timeout', 10800));
 
         return $confirmedAt > 0 && now()->getTimestamp() - $confirmedAt < $timeout;

@@ -61,12 +61,15 @@ it('sends a user who has not confirmed recently to confirm, and back', function 
     $this->withSession(['auth.password_confirmed_at' => time()])->get('/_sensitive')->assertOk();
 });
 
-it('counts a recorded two-factor confirmation as fresh, until the timeout passes', function () {
+it('counts a two-factor confirmation recorded for this user as fresh, until the timeout passes', function () {
     Route::get('/confirm', fn () => 'confirm')->name('password.confirm');
     config()->set('concierge.recent_authentication_seconds', 600);
     $this->actingAs($this->alice);
 
-    $this->concierge->confirmedTwoFactor();
+    $this->concierge->confirmedTwoFactor($this->owner);
+    $this->get('/_sensitive')->assertRedirect('/confirm');
+
+    $this->concierge->confirmedTwoFactor($this->alice);
     $this->get('/_sensitive')->assertOk();
 
     $this->travel(11)->minutes();
@@ -94,6 +97,15 @@ it('sends a user without two-factor to set it up, and lets setup itself through'
 
     $this->alice->forceFill(['two_factor_secret' => 'secret', 'two_factor_confirmed_at' => now()])->save();
     $this->get('/_home')->assertOk();
+});
+
+it('lets only the root itself through when the setup page is the root', function () {
+    Route::middleware(['web', 'auth', 'concierge.two-factor'])->get('/', fn () => 'root')->name('root');
+    config()->set('concierge.two_factor', ['required' => true, 'setup_route' => 'root', 'allow' => []]);
+    $this->actingAs($this->alice);
+
+    $this->get('/')->assertOk();
+    $this->get('/_home')->assertRedirect('/');
 });
 
 it('fails closed on a two-factor setting it cannot honour', function (array $setting, string $message) {

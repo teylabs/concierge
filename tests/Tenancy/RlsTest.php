@@ -63,6 +63,16 @@ it('shows and accepts only the workspace the transaction carries, and nothing wi
     expect(DB::connection('pgsql')->table(RLS_TABLE)->where('body', 'smuggled')->exists())->toBeFalse();
 });
 
+it('protects on the admin connection when the app defaults to the runtime role', function () {
+    config()->set('database.default', 'runtime');
+    config()->set('concierge.tenancy.rls.admin_connection', 'pgsql');
+
+    Rls::protect(RLS_TABLE);
+
+    expect(Rls::unprotected('runtime'))->not->toContain(RLS_TABLE);
+    config()->set('database.default', 'pgsql');
+});
+
 it('reports a runtime role that would bypass the policies, and passes the shaped one', function () {
     Rls::protect(RLS_TABLE);
     config()->set('concierge.tenancy.rls.connection', 'pgsql');
