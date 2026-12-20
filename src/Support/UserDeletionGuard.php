@@ -81,22 +81,27 @@ final class UserDeletionGuard
         if (Mode::configured() !== Mode::Workspaces || WorkspaceEngine::configured() === WorkspaceEngine::Kit || ! ConciergeServiceProvider::membershipEnabled()) {
             return;
         }
-        $memberships = ConciergeModels::membership()::query()->where('user_id', $user->getKey())->get();
-        $model = ConciergeModels::workspace();
-        foreach ($memberships as $membership) {
-            if ($membership->status !== MembershipStatus::Removed) {
-                LeaveWorkspace::run($user, $model::query()->findOrFail($membership->workspace_id));
+        // The user row is locked first, so a membership another request adds meanwhile (an invitation accepted, whose insert needs that row) waits.
+        // Run the delete-account action in a transaction to hold the lock until the user row is gone.
+        DB::transaction(function () use ($user): void {
+            ConciergeModels::user()::query()->whereKey($user->getKey())->lockForUpdate()->first();
+            $memberships = ConciergeModels::membership()::query()->where('user_id', $user->getKey())->get();
+            $model = ConciergeModels::workspace();
+            foreach ($memberships as $membership) {
+                if ($membership->status !== MembershipStatus::Removed) {
+                    LeaveWorkspace::run($user, $model::query()->findOrFail($membership->workspace_id));
+                }
             }
-        }
-        $ids = $memberships->modelKeys();
-        if ($ids === []) {
-            return;
-        }
-        // Set null by hand as well as by the foreign keys, for a connection that does not enforce them.
-        DB::table((new (ConciergeModels::ownership()))->getTable())->whereIn('previous_membership_id', $ids)->update(['previous_membership_id' => null]);
-        DB::table((new (ConciergeModels::invitation()))->getTable())->whereIn('accepted_membership_id', $ids)->update(['accepted_membership_id' => null]);
-        ConciergeModels::membershipScope()::query()->whereIn('membership_id', $ids)->delete();
-        ConciergeModels::membership()::query()->whereKey($ids)->delete();
+            $ids = $memberships->modelKeys();
+            if ($ids === []) {
+                return;
+            }
+            // Set null by hand as well as by the foreign keys, for a connection that does not enforce them.
+            DB::table((new (ConciergeModels::ownership()))->getTable())->whereIn('previous_membership_id', $ids)->update(['previous_membership_id' => null]);
+            DB::table((new (ConciergeModels::invitation()))->getTable())->whereIn('accepted_membership_id', $ids)->update(['accepted_membership_id' => null]);
+            ConciergeModels::membershipScope()::query()->whereIn('membership_id', $ids)->delete();
+            ConciergeModels::membership()::query()->whereKey($ids)->delete();
+        });
     }
 
     /**

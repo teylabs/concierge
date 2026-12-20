@@ -361,7 +361,7 @@ Security mail tells a person of every change to how they sign in, whoever made i
 
 #### Account Deletion
 
-Concierge refuses to delete the account of an owner no one else could replace: app-wide, the last active owner; with workspaces, the owner of any workspace (each has exactly one), who transfers ownership or deletes the workspace first. Deleting the user model is refused with a `ValidationException` on `password`, the field a starter kit's delete-account form shows errors on. Call `Concierge::assertCanDeleteAccount($user)` at the start of your delete-account action, before it confirms the password or deletes anything else, to refuse with the same message.
+Concierge refuses to delete the account of an owner no one else could replace: app-wide, the last active owner; with workspaces, the owner of any workspace (each has exactly one), who transfers ownership or deletes the workspace first. Deleting the user model is refused with a `ValidationException` on `password`, the field a starter kit's delete-account form shows errors on. Call `Concierge::assertCanDeleteAccount($user)` at the start of your delete-account action, before it confirms the password or deletes anything else, to refuse with the same message. Deleting a member's user row ends their memberships first (as if they left each workspace) and deletes their membership rows; a soft delete keeps them. Run the action in a database transaction, so a membership added at the same moment can't stop the delete halfway.
 
 #### Signed-in Devices
 

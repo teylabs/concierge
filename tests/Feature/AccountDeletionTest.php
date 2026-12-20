@@ -1,11 +1,14 @@
 <?php
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
 use Tey\Concierge\Actions\TransferOwnership;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Events\MembershipRemoved;
+use Tey\Concierge\Models\Invitation;
 use Tey\Concierge\Models\Membership;
+use Tey\Concierge\Models\MembershipScope;
 use Workbench\App\Models\User;
 
 function owner_refused(string $message): Closure
@@ -51,14 +54,28 @@ it('lets a member who owns nothing, and someone with no workspace, delete their 
 
 it('lets a member who owns nothing delete their account: their memberships end and their rows go', function () {
     Event::fake([MembershipRemoved::class]);
-    $globex = host_workspace('Globex', host_user('globex-owner'));
-    join_as($globex, $globex->owner()->user, $this->alice);
+    // Alice once owned Globex and handed it on, so its ownership points back at her membership there.
+    $globex = host_workspace('Globex', $this->alice);
+    $bob = host_user('bob');
+    $bobMembership = join_as($globex, $this->alice, $bob, ['admin']);
+    confirm_recent_authentication();
+    TransferOwnership::run($this->alice, $bobMembership);
+    $globexMembership = $this->alice->membershipIn($globex);
+    MembershipScope::query()->forceCreate(['membership_id' => $this->aliceMembership->id, 'scope_type' => 'document', 'scope_id' => '1', 'active' => true]);
+    $ids = [$this->aliceMembership->id, $globexMembership->id];
+
+    expect(DB::table('ownerships')->where('workspace_id', $globex->id)->value('previous_membership_id'))->toBe($globexMembership->id)
+        ->and(Invitation::query()->where('accepted_membership_id', $this->aliceMembership->id)->exists())->toBeTrue();
 
     app(Concierge::class)->assertCanDeleteAccount($this->alice);
     $this->alice->delete();
 
     expect(User::query()->find($this->alice->id))->toBeNull()
-        ->and(Membership::query()->where('user_id', $this->alice->id)->exists())->toBeFalse()
+        ->and(Membership::query()->whereKey($ids)->exists())->toBeFalse()
+        ->and(MembershipScope::query()->whereIn('membership_id', $ids)->exists())->toBeFalse()
+        ->and(DB::table('ownerships')->where('workspace_id', $globex->id)->value('previous_membership_id'))->toBeNull()
+        ->and(DB::table('ownerships')->where('workspace_id', $globex->id)->value('membership_id'))->toBe($bobMembership->id)
+        ->and(Invitation::query()->whereIn('accepted_membership_id', $ids)->exists())->toBeFalse()
         ->and(Membership::query()->whereKey($this->owner->membershipIn($this->acme)->id)->exists())->toBeTrue();
     Event::assertDispatchedTimes(MembershipRemoved::class, 2);
 });
