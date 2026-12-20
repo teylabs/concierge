@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\Job;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -11,6 +12,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Spatie\Multitenancy\Jobs\NotTenantAware;
 use Spatie\Multitenancy\Jobs\TenantAware;
+use Spatie\Permission\PermissionRegistrar;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Facades\Concierge as ConciergeFacade;
 use Tey\Concierge\Tenancy\Rls;
@@ -48,6 +50,24 @@ class RecordsWorkspaceJob implements ShouldQueue
 class TenantAwareRecordsWorkspaceJob extends RecordsWorkspaceJob implements TenantAware {}
 
 class NotTenantAwareJob extends RecordsWorkspaceJob implements NotTenantAware {}
+
+/** What a plain job (not tenant-aware, by the default) saw: the tenant, Concierge's workspace and Spatie's permission team. */
+class PlainSeesContextJob implements ShouldQueue
+{
+    use Dispatchable, Queueable;
+
+    /** @var list<array{tenant: mixed, workspace: mixed, team: mixed}> */
+    public static array $seen = [];
+
+    public function handle(): void
+    {
+        self::$seen[] = [
+            'tenant' => TenantWorkspace::current()?->getKey(),
+            'workspace' => app(Concierge::class)->context()->current()?->getKey(),
+            'team' => app(PermissionRegistrar::class)->getPermissionsTeamId(),
+        ];
+    }
+}
 
 class TenantAwareNotice extends Notification implements TenantAware {}
 
@@ -94,11 +114,11 @@ it('dispatches a returned pending dispatch inside the workspace, returns null an
 
     $results = [];
     foreach ([1, 2] as $ignored) {
-        $results[] = app(Concierge::class)->inWorkspace($this->workspace, fn () => RecordsWorkspaceJob::dispatch());
+        $results[] = app(Concierge::class)->inWorkspace($this->workspace, fn () => TenantAwareRecordsWorkspaceJob::dispatch());
     }
     // Two more sites, through the facade: each is named by its own line, never the facade's.
-    $results[] = ConciergeFacade::inWorkspace($this->workspace, fn () => RecordsWorkspaceJob::dispatch());
-    $results[] = ConciergeFacade::inWorkspace($this->workspace, fn () => RecordsWorkspaceJob::dispatch());
+    $results[] = ConciergeFacade::inWorkspace($this->workspace, fn () => TenantAwareRecordsWorkspaceJob::dispatch());
+    $results[] = ConciergeFacade::inWorkspace($this->workspace, fn () => TenantAwareRecordsWorkspaceJob::dispatch());
 
     expect($results)->toBe([null, null, null, null])
         ->and(array_column(SeenWorkspace::$runs, 'workspace'))->toBe(array_fill(0, 4, $this->workspace->id));
@@ -106,7 +126,7 @@ it('dispatches a returned pending dispatch inside the workspace, returns null an
     Log::shouldHaveReceived('warning')->times(3)->withArgs(function (string $message, array $context) use (&$sites): bool {
         $sites[] = $context['site'];
 
-        return str_contains($message, 'returned a pending dispatch') && $context['job'] === RecordsWorkspaceJob::class;
+        return str_contains($message, 'returned a pending dispatch') && $context['job'] === TenantAwareRecordsWorkspaceJob::class;
     });
     expect(array_map(fn (string $site): string => basename($site), $sites))->each->toStartWith('MultitenancyTest.php:')
         ->and(array_unique($sites))->toHaveCount(3);
@@ -167,4 +187,32 @@ it('flushes Pennant on a tenant switch only for a store with a backend', functio
     config()->set('pennant.default', 'database');
     config()->set('pennant.stores.database', ['driver' => 'database']);
     expect(FlushFeatureCacheTask::flushes())->toBeTrue();
+});
+
+it('runs a plain sync job inside inWorkspace with no tenant, workspace or team, and restores all three after', function () {
+    PlainSeesContextJob::$seen = [];
+
+    $after = app(Concierge::class)->inWorkspace($this->workspace, function () {
+        PlainSeesContextJob::dispatchSync();
+
+        return [TenantWorkspace::current()?->getKey(), app(Concierge::class)->context()->current()?->getKey(), app(PermissionRegistrar::class)->getPermissionsTeamId()];
+    });
+
+    expect(PlainSeesContextJob::$seen)->toBe([['tenant' => null, 'workspace' => null, 'team' => null]])
+        ->and($after)->toBe([$this->workspace->id, $this->workspace->id, $this->workspace->id])
+        ->and(app(Concierge::class)->context()->current())->toBeNull()
+        ->and(app(PermissionRegistrar::class)->getPermissionsTeamId())->toBeNull();
+});
+
+it('fails a tenant-aware job closed when Spatie has no current tenant, even with a context left over', function () {
+    if (! TestCase::usesPostgres()) {
+        $this->markTestSkipped('RlsQueuedHandler checks the workspace only with RLS on (CONCIERGE_TEST_DB=pgsql).');
+    }
+    $handler = app(RlsQueuedHandler::class);
+    $run = (new ReflectionMethod($handler, 'dispatchThroughMiddleware'))->getClosure($handler);
+    $job = Mockery::mock(Job::class);
+
+    expect(fn () => app(Concierge::class)->context()->run($this->workspace, fn () => $run($job, new TenantAwareRecordsWorkspaceJob)))
+        ->toThrow(RuntimeException::class, 'rls_workspace_required')
+        ->and(SeenWorkspace::$runs)->toBe([]);
 });
