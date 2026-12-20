@@ -261,7 +261,7 @@ it('reads the account once on a request through concierge.active and concierge.m
     DB::flushQueryLog();
     DB::enableQueryLog();
     $this->actingAs($this->presenter)->get('/_members')->assertOk()->assertSee('ok');
-    $reads = collect(DB::getQueryLog())->pluck('query')->filter(fn (string $sql) => str_contains($sql, 'account_statuses'));
+    $reads = collect(DB::getQueryLog())->pluck('query')->filter(fn (string $sql) => str_contains($sql, 'user_statuses'));
     DB::disableQueryLog();
 
     // Before 0.13.1 each of the two middleware and the page read it again.

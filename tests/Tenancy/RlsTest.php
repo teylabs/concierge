@@ -223,7 +223,7 @@ it('leaves out Concierge\'s and Spatie\'s tables under their configured names, n
 
     try {
         expect(Rls::unprotected('pgsql'))->not->toContain('acme_invitations')->not->toContain('acme_roles')
-            ->toContain('invitations')->toContain('roles');
+            ->toContain('member_invitations')->toContain('roles');
     } finally {
         $admin->statement('drop table acme_invitations');
         $admin->statement('drop table acme_roles');
