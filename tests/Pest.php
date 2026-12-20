@@ -33,6 +33,7 @@ use Tey\Concierge\Tests\Setup\LateSetupTestCase;
 use Tey\Concierge\Tests\Setup\NotSetUpTestCase;
 use Tey\Concierge\Tests\Standalone\StandaloneTestCase;
 use Tey\Concierge\Tests\SupportAccess\SupportAccessTestCase;
+use Tey\Concierge\Tests\Tenancy\TenancyTestCase;
 use Tey\Concierge\Tests\TenantOff\TenantInvitationsOffTestCase;
 use Tey\Concierge\Tests\TestCase;
 use Workbench\App\Models\User;
@@ -68,7 +69,7 @@ uses(ExistingInstallTestCase::class, RefreshDatabase::class)->in('Setup/Existing
 uses(TestCase::class)->in('Setup/SetupSwitchTest.php');
 uses(DatabaseMigrations::class)->in('Concurrency');
 // Real commits, so the separate runtime connection sees the rows (see tests/Tenancy/RlsTest.php).
-uses(TestCase::class, DatabaseMigrations::class)->in('Tenancy');
+uses(TenancyTestCase::class, DatabaseMigrations::class)->in('Tenancy');
 // The app-wide leg: its own schema, so DatabaseMigrations (see AppModeTestCase).
 uses(AppModeTestCase::class, DatabaseMigrations::class)->in('AppMode');
 

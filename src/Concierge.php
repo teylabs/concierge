@@ -4,11 +4,17 @@ namespace Tey\Concierge;
 
 use Closure;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Bus\PendingBatch;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Bus\PendingChain;
+use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
+use Spatie\Multitenancy\Contracts\IsTenant;
 use Tey\Concierge\Contracts\BatchesMembershipReads;
 use Tey\Concierge\Contracts\GrantPolicy;
 use Tey\Concierge\Contracts\Member;
@@ -38,6 +44,7 @@ use Tey\Concierge\Support\MembershipDirectory;
 use Tey\Concierge\Support\Roles;
 use Tey\Concierge\Support\Scope;
 use Tey\Concierge\Support\SessionRecentAuthentication;
+use Tey\Concierge\Support\UserDeletionGuard;
 use Tey\Concierge\Support\UserSessions;
 use Tey\Concierge\Support\WorkspaceMember;
 use Tey\Concierge\Tenancy\Rls;
@@ -79,16 +86,68 @@ class Concierge
     /**
      * Runs the callback inside the workspace: it is the current workspace (and permission team), and with row-level security on, the
      * callback runs in a transaction carrying the workspace's id. For queued jobs, commands and anything else outside a workspace request.
-     * The previous workspace is restored afterwards, also when the callback throws.
+     * The previous workspace is restored afterwards, also when the callback throws. An id is looked up on the workspace model, and an unknown
+     * one throws ModelNotFoundException before anything switches. A workspace that is a spatie/laravel-multitenancy tenant also becomes the
+     * current tenant through its execute(), so its switch tasks run. Pass a block closure, not an arrow function: a job dispatched by an arrow
+     * function is queued only once its pending dispatch is discarded, after the workspace is left. A returned pending dispatch, chain or
+     * batch is therefore dispatched inside the workspace, the method returns null, and a warning names the job once per call site.
      *
      * @template TReturn
      *
      * @param  Closure(): TReturn  $callback
      * @return TReturn
      */
-    public function inWorkspace(Workspace $workspace, Closure $callback): mixed
+    public function inWorkspace(Workspace|int $workspace, Closure $callback): mixed
     {
-        return $this->context()->run($workspace, fn (): mixed => Rls::within((int) $workspace->getKey(), $callback));
+        if (is_int($workspace)) {
+            $model = ConciergeModels::workspace();
+            $workspace = $model::query()->findOrFail($workspace);
+        }
+        // The call site, for the warning below: this method's own frame holds where it was called from, unless that was the facade.
+        $caller = array_values(array_filter(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 3), fn (array $frame): bool => ! str_ends_with($frame['file'] ?? '', 'Facades'.DIRECTORY_SEPARATOR.'Facade.php')))[0] ?? [];
+        $site = ($caller['file'] ?? '?').':'.($caller['line'] ?? '?');
+        $run = fn (): mixed => $this->context()->run($workspace, fn (): mixed => Rls::within((int) $workspace->getKey(), fn (): mixed => $this->dispatchReturned($callback(), $site)));
+
+        return $workspace instanceof IsTenant ? $workspace->execute($run) : $run();
+    }
+
+    /** @var array<string, true> the call sites that have already logged a returned pending dispatch */
+    private static array $warnedSites = [];
+
+    private function dispatchReturned(mixed $result, string $site): mixed
+    {
+        if (! $result instanceof PendingDispatch && ! $result instanceof PendingChain && ! $result instanceof PendingBatch) {
+            return $result;
+        }
+        $job = match (true) {
+            $result instanceof PendingDispatch => $result->getJob(),
+            $result instanceof PendingChain => $result->job,
+            default => $result->jobs->first(),
+        };
+        if ($result instanceof PendingDispatch) {
+            // Queued by its destructor, here, while the workspace is still current.
+            unset($result);
+        } else {
+            $result->dispatch();
+        }
+        if (! isset(self::$warnedSites[$site])) {
+            self::$warnedSites[$site] = true;
+            Log::warning('Concierge::inWorkspace() callback returned a pending dispatch; it was dispatched inside the workspace and inWorkspace() returns null', ['job' => is_object($job) ? $job::class : get_debug_type($job), 'site' => $site]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Throws a ValidationException on `password` (the field a delete-account form shows errors on) when the user's account may not be deleted
+     * because they own what no one else could take over: app-wide, the last active owner; with workspaces, any workspace. A delete-account
+     * action calls it before it starts; deleting the user model is refused the same way.
+     *
+     * @throws ValidationException
+     */
+    public function assertCanDeleteAccount(Member $user): void
+    {
+        (new UserDeletionGuard)->assertDeletable($user);
     }
 
     /** True once the user has confirmed two-factor (Fortify's two_factor_confirmed_at). */

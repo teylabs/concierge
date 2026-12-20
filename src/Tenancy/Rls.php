@@ -4,6 +4,7 @@ namespace Tey\Concierge\Tenancy;
 
 use Closure;
 use Illuminate\Database\Connection;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
@@ -31,6 +32,19 @@ final class Rls
 
     /** Policy names that also count as protecting a table: tey/kit's, so a kit app's existing tables pass the guard. */
     public const KNOWN_POLICIES = ['workspace_isolation', 'kit_workspace'];
+
+    /** The default tenant tables (`concierge.tenancy.rls.tenant_tables`): Spatie's media and activity log, by their type columns. */
+    public const TENANT_TABLES = ['media' => ['type_column' => 'model_type'], 'activity_log' => ['type_column' => 'subject_type']];
+
+    /**
+     * The tables whose rows the app's code does not stamp with a workspace itself, each with its type column and, when given, its shared types.
+     *
+     * @return array<string, array{type_column?: string, shared?: list<string|null>}>
+     */
+    public static function tenantTables(): array
+    {
+        return (array) config('concierge.tenancy.rls.tenant_tables', self::TENANT_TABLES);
+    }
 
     /** The transaction setting the policies read (`concierge.tenancy.rls.setting`). A custom name must contain a dot, as PostgreSQL requires. */
     public static function setting(): string
@@ -97,6 +111,36 @@ final class Rls
         }
     }
 
+    /**
+     * Runs `$fn` with no workspace id set: inside a transaction that carries one (a job run synchronously inside a workspace), the id is cleared
+     * for the rest of `$fn` and put back afterwards, also when `$fn` throws. Outside a transaction, or off, it just runs `$fn`.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $fn
+     * @return T
+     */
+    public static function outside(Closure $fn): mixed
+    {
+        if (! self::enabled()) {
+            return $fn();
+        }
+        $db = DB::connection(self::connection());
+        if ($db->transactionLevel() === 0 || ($previous = self::read($db)) === null) {
+            return $fn();
+        }
+        self::set($db, '');
+        try {
+            return $fn();
+        } finally {
+            try {
+                self::set($db, $previous);
+            } catch (Throwable) {
+                // An aborted transaction refuses every statement; it rolls back, and the setting with it.
+            }
+        }
+    }
+
     /** The workspace id the current transaction carries, or null (none set, RLS off, or another driver). */
     public static function current(): ?int
     {
@@ -146,6 +190,82 @@ final class Rls
         }
 
         return DB::connection($connection);
+    }
+
+    /**
+     * Migration helper for a table whose rows the app's code does not stamp with a workspace itself, such as Spatie's `media` and `activity_log`
+     * (Hubcommons' and Bluecone's feed tables are the model). Adds a nullable, indexed `workspace_id` column when the table has none, on any driver.
+     * With RLS on and PostgreSQL, it adds a trigger that fills a new row's empty `workspace_id` from the transaction's workspace and refuses the
+     * row when there is none (`workspace_required`), so a row written outside a workspace fails rather than coming out unprotected, then protects
+     * the table. `$shared` lists the values of `$typeColumn` (morph types; null for a row with none) whose rows belong to no workspace, such as a
+     * person's avatar: the trigger leaves them as written, and the policy shows every workspace those rows while their `workspace_id` is null.
+     * Rows already in the table keep a null `workspace_id`; one of any other type is shown to no workspace until the app fills it. Idempotent.
+     *
+     * @param  list<string|null>  $shared
+     */
+    public static function stamp(string $table, array $shared = [], string $typeColumn = 'model_type', ?string $connection = null): void
+    {
+        $owner = config('concierge.tenancy.rls.enabled', false) ? self::owner($connection) : null;
+        $schema = ($owner ?? DB::connection($connection))->getSchemaBuilder();
+        if (! $schema->hasColumn($table, 'workspace_id')) {
+            $schema->table($table, function (Blueprint $t): void {
+                $t->unsignedBigInteger('workspace_id')->nullable()->index();
+            });
+        }
+        if ($owner?->getDriverName() !== 'pgsql') {
+            return;
+        }
+        $pdo = $owner->getPdo();
+        $t = self::identifier($table);
+        $type = self::identifier($typeColumn);
+        $setting = 'nullif(current_setting('.$pdo->quote(self::setting()).', true), \'\')::bigint';
+        $types = array_values(array_filter($shared, 'is_string'));
+        // Whether a row's type is shared, written for the trigger's new row ('new.') and for the policy's table row ('').
+        $isShared = fn (string $row): string => implode(' or ', array_filter([
+            in_array(null, $shared, true) ? $row.$type.' is null' : null,
+            $types === [] ? null : $row.$type.' in ('.implode(', ', array_map(fn (string $value): string => $pdo->quote($value), $types)).')',
+        ])) ?: 'false';
+        $exempt = $isShared('new.');
+        $function = self::identifier(substr('concierge_stamp_'.$table, 0, 63));
+        $owner->statement(<<<SQL
+            create or replace function {$function}() returns trigger language plpgsql as \$stamp\$
+            begin
+                if new.workspace_id is null and not coalesce({$exempt}, false) then
+                    new.workspace_id := {$setting};
+                    if new.workspace_id is null then
+                        raise exception 'workspace_required: a row in % needs a workspace', TG_TABLE_NAME using errcode = 'check_violation';
+                    end if;
+                end if;
+                return new;
+            end
+            \$stamp\$
+            SQL);
+        $owner->statement('drop trigger if exists concierge_stamp on '.$t);
+        $owner->statement('create trigger concierge_stamp before insert or update on '.$t.' for each row execute function '.$function.'()');
+        if ($shared === []) {
+            self::protect($table, connection: $connection);
+
+            return;
+        }
+        // A null row is shared only when its type is: a row of any other type with none (one written before the table was stamped) is shown
+        // to no workspace until the app fills its workspace_id, rather than to every one.
+        $match = '(workspace_id = '.$setting.' or (workspace_id is null and coalesce('.$isShared('').', false)))';
+        $owner->statement('alter table '.$t.' enable row level security');
+        $owner->statement('alter table '.$t.' force row level security');
+        $owner->statement('drop policy if exists '.self::identifier(self::policy()).' on '.$t);
+        $owner->statement('create policy '.self::identifier(self::policy()).' on '.$t.' using '.$match.' with check '.$match);
+    }
+
+    /** The reverse of stamp(), for a migration's down(): drops the trigger and the policy, and keeps the column and its values. */
+    public static function unstamp(string $table, ?string $connection = null): void
+    {
+        $db = self::owner($connection);
+        if ($db?->getDriverName() !== 'pgsql') {
+            return;
+        }
+        $db->statement('drop trigger if exists concierge_stamp on '.self::identifier($table));
+        $db->statement('drop function if exists '.self::identifier(substr('concierge_stamp_'.$table, 0, 63)).'()');
+        self::unprotect($table, connection: $connection);
     }
 
     /** The reverse of protect(), for a migration's down(). */
@@ -207,7 +327,8 @@ final class Rls
 
     /**
      * Why RLS is not enforced as configured, for the preflight; empty when it is, or when it is off. Fails closed: a runtime role that is a superuser,
-     * has BYPASSRLS or owns a table in the schema, an unprotected workspace table, or a runtime connection that cannot be reached is each a problem.
+     * has BYPASSRLS or owns a table in the schema, an unprotected workspace table, a table in concierge.tenancy.rls.tenant_tables with no workspace_id
+     * column, or a runtime connection that cannot be reached is each a problem.
      *
      * @return list<string>
      */
@@ -229,6 +350,8 @@ final class Rls
             $owned = $db->select('select tablename from pg_tables where schemaname = current_schema() and tableowner = current_user order by tablename');
             $unprotected = self::unprotected($name);
             $ungranted = self::ungranted($db);
+            $schema = $db->getSchemaBuilder();
+            $unstamped = array_values(array_filter(array_keys(self::tenantTables()), fn (string $table): bool => $schema->hasTable($table) && ! $schema->hasColumn($table, 'workspace_id')));
         } catch (Throwable $error) {
             return ['the runtime connection '.$name.' cannot be checked ('.get_class($error).')'];
         }
@@ -244,6 +367,9 @@ final class Rls
         }
         if ($unprotected !== []) {
             $problems[] = 'workspace tables without the RLS policy: '.implode(', ', $unprotected).' (protect them with Rls::protect() in a migration, or list them in concierge.tenancy.rls.except)';
+        }
+        if ($unstamped !== []) {
+            $problems[] = 'tenant tables without a workspace_id column: '.implode(', ', $unstamped).' (stamp them with Rls::stamp() in a migration, or remove them from concierge.tenancy.rls.tenant_tables)';
         }
         foreach (['r' => ['tables', 'SELECT, INSERT, UPDATE and DELETE'], 'S' => ['sequences', 'USAGE']] as $kind => [$noun, $privileges]) {
             $names = array_map(fn (object $row): string => $row->name, array_values(array_filter($ungranted, fn (object $row): bool => ($kind === 'r' ? in_array($row->kind, ['r', 'p'], true) : $row->kind === 'S'))));

@@ -18,6 +18,7 @@ use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Http\Request;
+use Illuminate\Queue\CallQueuedHandler;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Event;
@@ -25,6 +26,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
+use Spatie\Multitenancy\Contracts\IsTenant;
 use Tey\Concierge\Boost\ToolRegistrar;
 use Tey\Concierge\Commands\DeactivateUserCommand;
 use Tey\Concierge\Commands\ImportMembersCommand;
@@ -65,6 +67,7 @@ use Tey\Concierge\Install\AppInspector;
 use Tey\Concierge\Kit\KitMembershipSource;
 use Tey\Concierge\Kit\KitWorkspaceContext;
 use Tey\Concierge\Listeners\EndSupportSessionOnLogout;
+use Tey\Concierge\Listeners\RecordActivity;
 use Tey\Concierge\Listeners\RefuseDeactivatedUser;
 use Tey\Concierge\Listeners\VerifyEmailOnPasswordReset;
 use Tey\Concierge\LocalAuth\LocalAuthServiceProvider;
@@ -88,6 +91,7 @@ use Tey\Concierge\Support\UserDeletionGuard;
 use Tey\Concierge\Tenancy\Console\RlsCheckCommand;
 use Tey\Concierge\Tenancy\Console\RlsRoleCommand;
 use Tey\Concierge\Tenancy\Rls;
+use Tey\Concierge\Tenancy\RlsQueuedHandler;
 use Tey\Concierge\Tenancy\RuntimeGrants;
 
 class ConciergeServiceProvider extends PackageServiceProvider
@@ -133,7 +137,7 @@ class ConciergeServiceProvider extends PackageServiceProvider
     /** Runs before the package's migrations are booted, so these are published and run as before. */
     protected function configureSetUpPackage(Package $package): void
     {
-        $package->hasMigrations(['create_concierge_tables', 'create_concierge_user_accounts_table', 'update_concierge_invitations_with_message', 'update_concierge_invitations_with_acceptor', 'update_concierge_invitations_with_scope', 'update_concierge_tables_to_plain_names', 'update_invitations_with_send_failed_at', 'create_signed_in_devices_table']);
+        $package->hasMigrations(['create_concierge_tables', 'create_concierge_user_accounts_table', 'update_concierge_invitations_with_message', 'update_concierge_invitations_with_acceptor', 'update_concierge_invitations_with_scope', 'update_concierge_tables_to_plain_names', 'update_invitations_with_send_failed_at', 'create_signed_in_devices_table', 'stamp_tenant_tables']);
 
         if (static::tenantInvitationsEnabled()) {
             $package->hasMigrations(['create_concierge_tenant_invitations_table', 'update_concierge_tenant_invitations_to_owner_invitations']);
@@ -294,6 +298,7 @@ class ConciergeServiceProvider extends PackageServiceProvider
         $this->app->make(Router::class)->aliasMiddleware('concierge.active', EnsureAccountActive::class);
         $this->app->make(Router::class)->aliasMiddleware('concierge.scoped', RequireScopedAccess::class);
         $this->bootTenancy();
+        RecordActivity::register();
         $this->bootDevices();
         Event::listen(Validated::class, RefuseDeactivatedUser::class);
         Event::listen(Login::class, [InvitationHandoff::class, 'resume']);
@@ -373,6 +378,10 @@ class ConciergeServiceProvider extends PackageServiceProvider
                 Rls::forget($query->connection);
             }
         });
+        // With spatie/laravel-multitenancy, a tenant-aware job runs inside its workspace's RLS transaction and fails closed without one.
+        if (interface_exists(IsTenant::class)) {
+            $this->app->bind(CallQueuedHandler::class, RlsQueuedHandler::class);
+        }
         // Read now: migrate --database makes the migrator the default connection.
         $grants = new RuntimeGrants(Rls::connection());
         Event::listen([MigrationsEnded::class, NoPendingMigrations::class], [$grants, 'handle']);

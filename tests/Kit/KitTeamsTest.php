@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
 use Tey\Concierge\Actions\EstablishWorkspace;
 use Tey\Concierge\Actions\InviteMember;
@@ -253,4 +254,13 @@ it('refuses Concierge::switchTo, since the kit keeps its own current team', func
     $owner = User::query()->where('email', 'owner@example.test')->first();
 
     expect(fn () => app(Concierge::class)->switchTo($owner, $team))->toThrow(UnsupportedConfiguration::class, 'current_team_id');
+});
+
+it('refuses deleting the account of a kit team owner, and passes a member', function () {
+    kit_team('Acme', ['alice' => TeamRole::Owner, 'bob' => TeamRole::Member]);
+    $concierge = app(Concierge::class);
+
+    expect(fn () => $concierge->assertCanDeleteAccount(User::query()->where('email', 'alice@example.test')->firstOrFail()))
+        ->toThrow(fn (ValidationException $e) => expect($e->errors())->toBe(['password' => ['This account owns Acme; transfer ownership of that workspace or delete it before deleting the account.']]));
+    $concierge->assertCanDeleteAccount(User::query()->where('email', 'bob@example.test')->firstOrFail());
 });
