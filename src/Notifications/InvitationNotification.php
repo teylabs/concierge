@@ -5,6 +5,7 @@ namespace Tey\Concierge\Notifications;
 use Carbon\CarbonInterface;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Tey\Concierge\Support\MailIdentity;
 
 class InvitationNotification extends Notification
 {
@@ -13,6 +14,7 @@ class InvitationNotification extends Notification
         public string $url,
         public CarbonInterface $expiresAt,
         public ?string $message = null,
+        public ?MailIdentity $sender = null,
     ) {}
 
     /** @return list<string> */
@@ -31,7 +33,24 @@ class InvitationNotification extends Notification
             $mail->line($this->message);
         }
 
-        return $mail->action(__('View invitation'), $this->url)
-            ->line(__('This invitation expires :date.', ['date' => $this->expiresAt->toDayDateTimeString()]));
+        // Shown in the workspace's timezone when the sender names one, else the app's, always with its zone so it can't be misread.
+        $expires = $this->expiresAt->copy()->setTimezone($this->sender->timezone ?? (string) config('app.timezone', 'UTC'));
+
+        $mail->action(__('View invitation'), $this->url)
+            ->line(__('This invitation expires :date.', ['date' => $expires->format('D, M j, Y g:i A T')]));
+
+        if ($this->sender?->fromAddress !== null || $this->sender?->fromName !== null) {
+            $mail->from($this->sender->fromAddress ?? (string) config('mail.from.address'), $this->sender->fromName ?? config('mail.from.name'));
+        }
+
+        if ($this->sender?->replyTo !== null) {
+            $mail->replyTo($this->sender->replyTo);
+        }
+
+        if ($this->sender?->salutation !== null) {
+            $mail->salutation($this->sender->salutation);
+        }
+
+        return $mail;
     }
 }

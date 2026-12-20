@@ -165,3 +165,16 @@ it('does not remember the token when registration is closed', function () {
     $this->get("/register?invitation={$issued->token}")->assertNotFound();
     expect(Registration::remembered())->toBeNull();
 });
+
+it('gives the register page the invited email to prefill, only while the invitation is pending', function () {
+    config()->set('concierge.registration.mode', 'invitation');
+    $issued = issue($this->owner, $this->workspace, 'Alice@Example.test');
+
+    expect(Registration::invitedEmail())->toBeNull();
+
+    $this->get("/register?invitation={$issued->token}")->assertOk();
+    expect(Registration::invitedEmail())->toBe('alice@example.test');
+
+    RevokeInvitation::run($this->owner, $issued->invitation);
+    expect(Registration::invitedEmail())->toBeNull();
+});

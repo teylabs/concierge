@@ -54,6 +54,7 @@ class DeliverInvitation implements ShouldBeEncrypted, ShouldQueue
             url: $url,
             expiresAt: $invitation->expires_at,
             message: $invitation->message,
+            sender: $concierge->invitationSender($invitation),
         ));
 
         ConciergeModels::invitation()::query()

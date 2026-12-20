@@ -21,6 +21,7 @@ use Tey\Concierge\Concierge;
 use Tey\Concierge\Contracts\Member;
 use Tey\Concierge\Contracts\Workspace;
 use Tey\Concierge\Enums\Mode;
+use Tey\Concierge\Notifications\SetPasswordNotification;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\Locks;
 
@@ -176,7 +177,9 @@ class OwnersCommand extends Command
 
         // Existing users are never emailed, including owners who have not used their link.
         if ($created) {
-            $status = Password::broker()->sendResetLink(['email' => $email]);
+            // A welcome with a set-password link, not Laravel's reset copy; still the broker's token and throttle.
+            $name = $workspace ? $workspace->conciergeName() : (string) config('app.name');
+            $status = Password::broker()->sendResetLink(['email' => $email], fn ($owner, string $token) => $owner->notify(new SetPasswordNotification($token, $name)));
 
             if ($status !== Password::ResetLinkSent) {
                 throw new RuntimeException("Password broker did not send a set-password link to {$email} ({$status}); this owner's changes were rolled back. Check auth.defaults.passwords and that broker's provider and throttle in config/auth.php, then rerun php artisan concierge:owners after the throttle period.");

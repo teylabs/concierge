@@ -69,7 +69,7 @@ it('asks a signed-out visitor to sign in, and remembers the invitation for after
     $stranger = issue($this->owner, $this->acme, 'newcomer@example.test');
 
     expect($this->getJson("/invitations/{$stranger->token}")->json())->toMatchArray(['state' => 'register_required'])
-        ->and($this->getJson("/invitations/{$stranger->token}")->json('metadata.links'))->toMatchArray(['login' => url('/login'), 'register' => url('/register')]);
+        ->and($this->getJson("/invitations/{$stranger->token}")->json('metadata.links'))->toMatchArray(['login' => url('/login'), 'register' => url('/register?invitation='.$stranger->token)]);
 });
 
 it('accepts for the invited user and makes the workspace current', function () {
