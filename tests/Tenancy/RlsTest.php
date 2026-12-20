@@ -4,6 +4,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Tey\Concierge\Concierge;
+use Tey\Concierge\Models\Invitation;
 use Tey\Concierge\Tenancy\Rls;
 use Tey\Concierge\Tests\TestCase;
 use Workbench\App\Models\Workspace;
@@ -185,5 +186,37 @@ it('sets up the runtime role from an owner that is not a superuser, as on a mana
         $admin->statement('alter table '.RLS_TABLE.' owner to current_user');
         $admin->statement('drop owned by concierge_rls_owner');
         $admin->statement('drop role concierge_rls_owner');
+    }
+});
+
+it('is ready on a fresh workspace install with nothing excepted: Concierge\'s and Spatie\'s own tables are never reported', function () {
+    config()->set('concierge.tenancy.rls.except', []);
+    expect(Rls::unprotected('runtime'))->toEqualCanonicalizing(['documents', RLS_TABLE]);
+
+    // Only the app's own workspace tables need protecting.
+    Rls::protect(RLS_TABLE);
+    Rls::protect('documents');
+
+    $this->artisan('concierge:rls:check', ['--require' => true, '--json' => true])
+        ->expectsOutputToContain('"outcome": "ready"')->assertSuccessful();
+});
+
+it('leaves out Concierge\'s and Spatie\'s tables under their configured names, not the default ones', function () {
+    $admin = DB::connection('pgsql');
+    $admin->statement('create table acme_invitations (id bigserial primary key, workspace_id bigint)');
+    $admin->statement('create table acme_roles (id bigserial primary key, workspace_id bigint)');
+    config()->set('concierge.models.invitation', get_class(new class extends Invitation
+    {
+        protected $table = 'acme_invitations';
+    }));
+    config()->set('permission.table_names.roles', 'acme_roles');
+    config()->set('concierge.tenancy.rls.except', []);
+
+    try {
+        expect(Rls::unprotected('pgsql'))->not->toContain('acme_invitations')->not->toContain('acme_roles')
+            ->toContain('invitations')->toContain('roles');
+    } finally {
+        $admin->statement('drop table acme_invitations');
+        $admin->statement('drop table acme_roles');
     }
 });
