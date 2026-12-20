@@ -64,7 +64,7 @@ it('tells a person of two-factor, recovery code and passkey changes', function (
     event(new PasskeyRegistered($this->alice, new Passkey));
     event(new PasskeyDeleted($this->alice, new Passkey));
 
-    expect(security_kinds($this->alice))->toBe(['two_factor_enabled', 'recovery_codes_regenerated', 'two_factor_disabled', 'passkey_added', 'passkey_removed']);
+    expect(security_kinds($this->alice))->toBe(['two_factor_confirmed', 'recovery_codes_regenerated', 'two_factor_disabled', 'passkey_added', 'passkey_removed']);
 });
 
 it('always mails, whatever channels the app picks, and sends nothing while notifications.security is off', function () {
@@ -76,4 +76,10 @@ it('always mails, whatever channels the app picks, and sends nothing while notif
     SendSecurityMail::send($this->alice, 'password_changed');
 
     Notification::assertNothingSent();
+});
+
+it('still accepts v0.19.0\'s two_factor_enabled kind', function () {
+    SendSecurityMail::send($this->alice, 'two_factor_enabled');
+
+    Notification::assertSentTo($this->alice, SecurityNoticeNotification::class, fn (SecurityNoticeNotification $n) => $n->toMail($this->alice)->subject === 'Two-factor authentication was turned on');
 });

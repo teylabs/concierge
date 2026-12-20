@@ -35,7 +35,7 @@ final class SendSecurityMail
         }
         $confirms = class_exists(Features::class) && Features::optionEnabled(Features::twoFactorAuthentication(), 'confirm');
         $events = [
-            $confirms ? 'Laravel\\Fortify\\Events\\TwoFactorAuthenticationConfirmed' : 'Laravel\\Fortify\\Events\\TwoFactorAuthenticationEnabled' => 'two_factor_enabled',
+            $confirms ? 'Laravel\\Fortify\\Events\\TwoFactorAuthenticationConfirmed' : 'Laravel\\Fortify\\Events\\TwoFactorAuthenticationEnabled' => 'two_factor_confirmed',
             'Laravel\\Fortify\\Events\\TwoFactorAuthenticationDisabled' => 'two_factor_disabled',
             'Laravel\\Fortify\\Events\\RecoveryCodesGenerated' => 'recovery_codes_regenerated',
             'Laravel\\Passkeys\\Events\\PasskeyRegistered' => 'passkey_added',
