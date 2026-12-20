@@ -50,6 +50,7 @@ use Tey\Concierge\Support\UserDeletionGuard;
 use Tey\Concierge\Support\UserSessions;
 use Tey\Concierge\Support\WorkspaceMember;
 use Tey\Concierge\Tenancy\Rls;
+use Tey\Concierge\Tenancy\Tasks\ConciergeContextTask;
 
 class Concierge
 {
@@ -118,8 +119,10 @@ class Concierge
         $run = function () use ($workspace, $inside): mixed {
             // Entered once: when a switch task (Tenancy\Tasks\ConciergeContextTask) already made the tenant the context, a second entry would
             // outlive Spatie forgetting the tenant (a job that isn't tenant-aware, run synchronously inside), leaving the workspace current.
+            $tasks = (array) config('multitenancy.switch_tenant_tasks', []);
+            $entered = in_array(ConciergeContextTask::class, $tasks, true) || array_key_exists(ConciergeContextTask::class, $tasks);
             $current = $this->context()->current();
-            if ($current instanceof Model && $workspace instanceof Model && $current->is($workspace) && $workspace instanceof IsTenant && $workspace->isCurrent()) {
+            if ($entered && $current instanceof Model && $workspace instanceof Model && $current->is($workspace) && $workspace instanceof IsTenant && $workspace->isCurrent()) {
                 return $inside();
             }
 

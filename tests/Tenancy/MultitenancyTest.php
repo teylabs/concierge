@@ -12,6 +12,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Spatie\Multitenancy\Jobs\NotTenantAware;
 use Spatie\Multitenancy\Jobs\TenantAware;
+use Spatie\Multitenancy\Tasks\TasksCollection;
 use Spatie\Permission\PermissionRegistrar;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Facades\Concierge as ConciergeFacade;
@@ -215,4 +216,28 @@ it('fails a tenant-aware job closed when Spatie has no current tenant, even with
     expect(fn () => app(Concierge::class)->context()->run($this->workspace, fn () => $run($job, new TenantAwareRecordsWorkspaceJob)))
         ->toThrow(RuntimeException::class, 'rls_workspace_required')
         ->and(SeenWorkspace::$runs)->toBe([]);
+});
+
+it('runs a tenant-aware job in Concierge\'s context when there is no Spatie tenant model', function () {
+    if (! TestCase::usesPostgres()) {
+        $this->markTestSkipped('RlsQueuedHandler checks the workspace only with RLS on (CONCIERGE_TEST_DB=pgsql).');
+    }
+    config()->set('multitenancy.tenant_model', null);
+    $handler = app(RlsQueuedHandler::class);
+    $run = (new ReflectionMethod($handler, 'dispatchThroughMiddleware'))->getClosure($handler);
+    $job = Mockery::mock(Job::class)->shouldIgnoreMissing();
+
+    app(Concierge::class)->context()->run($this->workspace, fn () => $run($job, new TenantAwareRecordsWorkspaceJob));
+
+    expect(SeenWorkspace::$runs)->toBe([['tenant' => null, 'workspace' => $this->workspace->id, 'rls' => $this->workspace->id]]);
+});
+
+it('enters the workspace itself when Concierge\'s switch task is not configured', function () {
+    config()->set('multitenancy.switch_tenant_tasks', []);
+    app()->forgetInstance(TasksCollection::class);
+
+    app(Concierge::class)->inWorkspace($this->workspace, fn () => SeenWorkspace::record());
+
+    expect(array_column(SeenWorkspace::$runs, 'workspace'))->toBe([$this->workspace->id])
+        ->and(app(Concierge::class)->context()->current())->toBeNull();
 });
