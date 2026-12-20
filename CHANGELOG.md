@@ -2,6 +2,31 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.19.0\] - 2026-12-20
+
+Membership and security mail, both off by default so an upgrading app sends nothing new.
+
+### Added
+
+- Membership mail (`notifications.membership`). The person a change is about hears of it, unless they made it themselves:
+  - `MemberRolesChangedNotification`, `MembershipRemovedNotification`, `MembershipSuspendedNotification` (with the reason), `MembershipReinstatedNotification` and `OwnershipTransferredNotification`, in category `membership`;
+  - `InvitationAcceptedNotification`, in category `people`, sent to the inviter for workspace and app-wide invitations alike.
+  
+- Security mail (`notifications.security`). One `SecurityNoticeNotification` per change to how a person signs in, with when and from where:
+  - a new password, and a new email address (sent to the old address);
+  - two-factor turned on or off, and new recovery codes;
+  - a passkey added or removed;
+  - a device signed out, or all other devices signed out.
+    It is in the locked `security` category, always mailed, and on in local-login-only apps too.
+  
+- `Concierge::mailSenderUsing(fn (Workspace $workspace) => MailIdentity)` sends a workspace's mail as that workspace. Invitations fall back to it.
+- `Concierge::notificationChannelsUsing(fn ($notifiable, $notification) => [...])` lets the app's notification preferences pick channels by `notificationCategory()`.
+
+### Upgrade
+
+- Nothing is sent until you turn on `notifications.membership` or `notifications.security`. With a published `config/concierge.php`, add the `notifications` block.
+- Every notification is queued and built on `MailMessage`, so your mail layout and markdown theme apply.
+
 ## \[0.18.0\] - 2026-12-20
 
 Concierge's half of the Hubvertical readiness scope: tenancy on spatie/laravel-multitenancy, tables a package writes stamped with their workspace, an audit trail on spatie/laravel-activitylog, and the sole-owner rule before account deletion.
