@@ -64,7 +64,7 @@ it('lets a member who owns nothing delete their account: their memberships end a
     MembershipScope::query()->forceCreate(['membership_id' => $this->aliceMembership->id, 'scope_type' => 'document', 'scope_id' => '1', 'active' => true]);
     $ids = [$this->aliceMembership->id, $globexMembership->id];
 
-    expect(DB::table('ownerships')->where('workspace_id', $globex->id)->value('previous_membership_id'))->toBe($globexMembership->id)
+    expect(DB::table('workspace_ownerships')->where('workspace_id', $globex->id)->value('previous_membership_id'))->toBe($globexMembership->id)
         ->and(Invitation::query()->where('accepted_membership_id', $this->aliceMembership->id)->exists())->toBeTrue();
 
     app(Concierge::class)->assertCanDeleteAccount($this->alice);
@@ -73,8 +73,8 @@ it('lets a member who owns nothing delete their account: their memberships end a
     expect(User::query()->find($this->alice->id))->toBeNull()
         ->and(Membership::query()->whereKey($ids)->exists())->toBeFalse()
         ->and(MembershipScope::query()->whereIn('membership_id', $ids)->exists())->toBeFalse()
-        ->and(DB::table('ownerships')->where('workspace_id', $globex->id)->value('previous_membership_id'))->toBeNull()
-        ->and(DB::table('ownerships')->where('workspace_id', $globex->id)->value('membership_id'))->toBe($bobMembership->id)
+        ->and(DB::table('workspace_ownerships')->where('workspace_id', $globex->id)->value('previous_membership_id'))->toBeNull()
+        ->and(DB::table('workspace_ownerships')->where('workspace_id', $globex->id)->value('membership_id'))->toBe($bobMembership->id)
         ->and(Invitation::query()->whereIn('accepted_membership_id', $ids)->exists())->toBeFalse()
         ->and(Membership::query()->whereKey($this->owner->membershipIn($this->acme)->id)->exists())->toBeTrue();
     Event::assertDispatchedTimes(MembershipRemoved::class, 2);
