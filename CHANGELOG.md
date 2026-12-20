@@ -2,6 +2,14 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.19.3\] - 2026-12-20
+
+- Membership mail and workspace invitations pass the workspace's name to their mail view as `$workspaceName`. A published mail layout can show the practice in the header with `{{ $workspaceName ?? config('app.name') }}`, in place of Laravel's default `config('app.name')`.
+
+### Upgrade
+
+- Nothing renders differently until your layout uses `$workspaceName`. Security mail has no workspace and keeps the app's name.
+
 ## \[0.19.2\] - 2026-12-20
 
 - `Rls::stamp(..., fill: false)`: the trigger never fills an empty `workspace_id` from the transaction, so a row the app wrote without one is refused (`workspace_required`). Use it where your code stamps rows itself, such as a media model that copies `workspace_id` from its owner. A record the current workspace can't see then gives a refused write, not a row stamped with the wrong workspace.
