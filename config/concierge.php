@@ -242,6 +242,23 @@ return [
     ],
 
     /*
+     * Membership mail: the person a change is about hears of it (roles changed,
+     * removed, suspended, reinstated, ownership transferred), and whoever sent
+     * an invitation hears when it is accepted. Off by default, so an app that
+     * upgrades sends nothing new. Concierge::mailSenderUsing() sends it as the
+     * workspace; Concierge::notificationChannelsUsing() picks the channels.
+     *
+     * Security mail: a person hears of every change to how they sign in
+     * (password, email address at the old one, two-factor, recovery codes,
+     * passkeys, signed-out devices), with when and from where. Always mailed,
+     * whatever the channels callback says. Off by default, as above.
+     */
+    'notifications' => [
+        'membership' => false,
+        'security' => false,
+    ],
+
+    /*
      * Who may create an account through the app's registration form. Modes:
      * open (anyone), domains (an email on one of the domains, or a valid
      * invitation), invitation (a valid invitation for that email) or closed

@@ -1,0 +1,79 @@
+<?php
+
+use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Route;
+use Laravel\Fortify\Events\RecoveryCodesGenerated;
+use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
+use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
+use Laravel\Passkeys\Events\PasskeyDeleted;
+use Laravel\Passkeys\Events\PasskeyRegistered;
+use Laravel\Passkeys\Passkey;
+use Tey\Concierge\Concierge;
+use Tey\Concierge\Listeners\SendSecurityMail;
+use Tey\Concierge\Notifications\SecurityNoticeNotification;
+
+const SECURITY_MAC_CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+beforeEach(function () {
+    $this->alice = host_user('alice');
+    config()->set('concierge.notifications.security', true);
+    SendSecurityMail::register();
+    Notification::fake();
+});
+
+function security_kinds(object $notifiable): array
+{
+    return Notification::sent($notifiable, SecurityNoticeNotification::class)->map(fn (SecurityNoticeNotification $n) => $n->kind)->values()->all();
+}
+
+it('tells a person their password changed, with when and from where, however it changed', function () {
+    Route::post('/change-password', function () {
+        test()->alice->forceFill(['password' => 'new-secret'])->save();
+
+        return 'ok';
+    });
+
+    $this->withHeaders(['User-Agent' => SECURITY_MAC_CHROME])->post('/change-password')->assertOk();
+
+    Notification::assertSentTo($this->alice, SecurityNoticeNotification::class, function (SecurityNoticeNotification $n) {
+        $mail = $n->toMail($this->alice);
+
+        return $n->kind === 'password_changed' && $n->device === 'Chrome on macOS' && $n->ipPrefix === '127.0.0.0/24'
+            && $mail->subject === 'Your password was changed' && str_contains($mail->introLines[1], 'From Chrome on macOS, network 127.0.0.0/24.')
+            && $n->notificationCategory() === 'security' && $n->locked();
+    });
+
+});
+
+it('tells the old address when the email address changes, and nothing for other changes', function () {
+    $this->alice->forceFill(['name' => 'Alice B.'])->save();
+    $this->alice->forceFill(['email' => 'alice.b@example.test'])->save();
+
+    Notification::assertSentOnDemand(SecurityNoticeNotification::class, function (SecurityNoticeNotification $n, array $channels, AnonymousNotifiable $notifiable) {
+        return $notifiable->routes['mail'] === 'alice@example.test' && $n->kind === 'email_changed' && $n->newEmail === 'alice.b@example.test'
+            && in_array('The new address is alice.b@example.test.', $n->toMail($notifiable)->introLines, true);
+    });
+    expect(security_kinds($this->alice))->toBe([]);
+});
+
+it('tells a person of two-factor, recovery code and passkey changes', function () {
+    event(new TwoFactorAuthenticationEnabled($this->alice));
+    event(new RecoveryCodesGenerated($this->alice));
+    event(new TwoFactorAuthenticationDisabled($this->alice));
+    event(new PasskeyRegistered($this->alice, new Passkey));
+    event(new PasskeyDeleted($this->alice, new Passkey));
+
+    expect(security_kinds($this->alice))->toBe(['two_factor_enabled', 'recovery_codes_regenerated', 'two_factor_disabled', 'passkey_added', 'passkey_removed']);
+});
+
+it('always mails, whatever channels the app picks, and sends nothing while notifications.security is off', function () {
+    app(Concierge::class)->notificationChannelsUsing(fn () => ['database']);
+    expect((new SecurityNoticeNotification('password_changed', now()->toImmutable()))->via($this->alice))->toBe(['mail', 'database']);
+
+    config()->set('concierge.notifications.security', false);
+    $this->alice->forceFill(['password' => 'new-secret'])->save();
+    SendSecurityMail::send($this->alice, 'password_changed');
+
+    Notification::assertNothingSent();
+});

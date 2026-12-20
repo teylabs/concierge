@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Bus\PendingChain;
 use Illuminate\Foundation\Bus\PendingDispatch;
+use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -31,6 +32,7 @@ use Tey\Concierge\Enums\Mode;
 use Tey\Concierge\Enums\WorkspaceEngine;
 use Tey\Concierge\Exceptions\UnsupportedConfiguration;
 use Tey\Concierge\Http\ConciergeRoutes;
+use Tey\Concierge\Listeners\SendSecurityMail;
 use Tey\Concierge\Models\Account;
 use Tey\Concierge\Models\Invitation;
 use Tey\Concierge\Models\Membership;
@@ -65,6 +67,12 @@ class Concierge
 
     /** @var (Closure(Invitation): ?MailIdentity)|null */
     protected ?Closure $invitationSender = null;
+
+    /** @var (Closure(Workspace): ?MailIdentity)|null */
+    protected ?Closure $mailSender = null;
+
+    /** @var (Closure(object, Notification): list<string>)|null */
+    protected ?Closure $notificationChannels = null;
 
     /** @var array<string, string> */
     protected array $userColumnLabels = [];
@@ -188,7 +196,12 @@ class Concierge
      */
     public function signOutDevice(Member&Authenticatable $user, int $deviceId): DeviceSignOut
     {
-        return SignedInDevices::signOut($user, $deviceId, $this->sessionId());
+        $outcome = SignedInDevices::signOut($user, $deviceId, $this->sessionId());
+        if ($outcome === DeviceSignOut::SignedOut || $outcome === DeviceSignOut::SignedOutAtNextTouch) {
+            SendSecurityMail::send($user, 'device_signed_out');
+        }
+
+        return $outcome;
     }
 
     /**
@@ -198,7 +211,7 @@ class Concierge
      */
     public function signOutOtherDevices(Member&Authenticatable $user): int
     {
-        return DB::transaction(function () use ($user): int {
+        $ended = DB::transaction(function () use ($user): int {
             UserSessions::cycleRememberToken($user);
             if (method_exists($user, 'save')) {
                 $user->save();
@@ -206,6 +219,11 @@ class Concierge
 
             return SignedInDevices::endAll($user, $this->sessionId());
         });
+        if ($ended > 0) {
+            SendSecurityMail::send($user, 'other_devices_signed_out');
+        }
+
+        return $ended;
     }
 
     /** This request's session id, when it has a session. */
@@ -434,9 +452,53 @@ class Concierge
         return $this;
     }
 
+    /** The invitation's sender: invitationSenderUsing()'s, else mailSenderUsing()'s for its workspace, else null. */
     public function invitationSender(Invitation $invitation): ?MailIdentity
     {
-        return $this->invitationSender === null ? null : ($this->invitationSender)($invitation);
+        if ($this->invitationSender !== null) {
+            return ($this->invitationSender)($invitation);
+        }
+        $workspace = $invitation->workspace_id === null ? null : $invitation->workspace;
+
+        return $workspace instanceof Workspace ? $this->mailSender($workspace) : null;
+    }
+
+    /**
+     * Who the mail Concierge sends on a workspace's behalf comes from (membership mail, and invitations unless invitationSenderUsing() says
+     * otherwise): the callback is given the workspace and returns a MailIdentity, or null for the app's mail defaults. Null clears it.
+     *
+     * @param  (Closure(Workspace): ?MailIdentity)|null  $callback
+     */
+    public function mailSenderUsing(?Closure $callback): static
+    {
+        $this->mailSender = $callback;
+
+        return $this;
+    }
+
+    public function mailSender(Workspace $workspace): ?MailIdentity
+    {
+        return $this->mailSender === null ? null : ($this->mailSender)($workspace);
+    }
+
+    /**
+     * The channels Concierge's notifications to a person go out on: the callback is given the notifiable and the notification (its
+     * notificationCategory() names its group) and returns Laravel channel names, so the app's notification preferences decide. Without
+     * one, mail. Null clears it.
+     *
+     * @param  (Closure(object, Notification): list<string>)|null  $callback
+     */
+    public function notificationChannelsUsing(?Closure $callback): static
+    {
+        $this->notificationChannels = $callback;
+
+        return $this;
+    }
+
+    /** @return list<string> */
+    public function notificationChannels(object $notifiable, Notification $notification): array
+    {
+        return $this->notificationChannels === null ? ['mail'] : ($this->notificationChannels)($notifiable, $notification);
     }
 
     public function tenantInvitationUrlUsing(?Closure $callback): static
