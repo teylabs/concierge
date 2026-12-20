@@ -1,14 +1,15 @@
 <?php
 
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Route;
 use Tey\Concierge\Actions\SyncRoleDefinitions;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Enums\Mode;
+use Tey\Concierge\Notifications\SetPasswordNotification;
 use Tey\Concierge\Support\Roles;
 use Workbench\App\Models\User;
 
@@ -30,7 +31,12 @@ it('creates an owner with a random hash and a usable password broker link, only 
     expect(Hash::info($password)['algoName'])->toBe('bcrypt')
         ->and(app(Concierge::class)->isOwner($target))->toBeTrue();
 
-    Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user) {
+    Notification::assertSentTo($user, SetPasswordNotification::class, function (SetPasswordNotification $notification) use ($user) {
+        Route::get('/reset-password/{token}', fn () => 'reset')->name('password.reset');
+        $mail = $notification->toMail($user);
+        expect($mail->subject)->toStartWith('Set your password for')
+            ->and(implode(' ', $mail->introLines))->not->toContain('reset')
+            ->and($mail->actionUrl)->toContain($notification->token);
         expect(Password::broker()->tokenExists($user, $notification->token))->toBeTrue();
 
         $status = Password::reset([

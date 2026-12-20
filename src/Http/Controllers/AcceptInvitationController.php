@@ -13,6 +13,7 @@ use Tey\Concierge\Contracts\Member;
 use Tey\Concierge\Contracts\PageResponder;
 use Tey\Concierge\Enums\InvitationState;
 use Tey\Concierge\Exceptions\InvitationRejected;
+use Tey\Concierge\Rules\MayRegister;
 use Tey\Concierge\Support\AcceptInvitationPage;
 use Tey\Concierge\Support\CurrentWorkspace;
 use Tey\Concierge\Support\InvitationHandoff;
@@ -42,7 +43,8 @@ class AcceptInvitationController
         $props = $page->props($user, $inspection, [
             'accept' => route('concierge.invitations.accept', ['token' => $token]),
             'login' => $named('login'),
-            'register' => $named('register'),
+            // Carries the token, so registration knows the invitation even without the handoff cookie.
+            'register' => Route::has('register') ? route('register', [MayRegister::TOKEN_INPUT => $token]) : null,
             'logout' => $named('logout'),
             'switchAccount' => route('concierge.invitations.switch-account', ['token' => $token]),
             'verify' => $named('verification.notice'),

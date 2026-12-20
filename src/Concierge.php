@@ -33,6 +33,7 @@ use Tey\Concierge\Models\TenantInvitation;
 use Tey\Concierge\Support\AppScope;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\CurrentWorkspace;
+use Tey\Concierge\Support\MailIdentity;
 use Tey\Concierge\Support\MembershipDirectory;
 use Tey\Concierge\Support\Roles;
 use Tey\Concierge\Support\Scope;
@@ -54,6 +55,9 @@ class Concierge
 
     /** @var (Closure(Member): ?string)|null */
     protected ?Closure $avatarUrl = null;
+
+    /** @var (Closure(Invitation): ?MailIdentity)|null */
+    protected ?Closure $invitationSender = null;
 
     /** @var array<string, string> */
     protected array $userColumnLabels = [];
@@ -356,6 +360,26 @@ class Concierge
     }
 
     /** @param  Closure(TenantInvitation, string): string  $callback */
+    /**
+     * Who workspace invitations come from: the callback is given the
+     * invitation and returns a MailIdentity (sender, reply-to, sign-off,
+     * timezone), or null for the app's mail defaults. An app with per-workspace
+     * mail settings fills it from them. Null clears it.
+     *
+     * @param  (Closure(Invitation): ?MailIdentity)|null  $callback
+     */
+    public function invitationSenderUsing(?Closure $callback): static
+    {
+        $this->invitationSender = $callback;
+
+        return $this;
+    }
+
+    public function invitationSender(Invitation $invitation): ?MailIdentity
+    {
+        return $this->invitationSender === null ? null : ($this->invitationSender)($invitation);
+    }
+
     public function tenantInvitationUrlUsing(?Closure $callback): static
     {
         $this->tenantInvitationUrl = $callback;
