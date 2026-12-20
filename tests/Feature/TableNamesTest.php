@@ -57,6 +57,21 @@ it('refuses, renaming nothing, when a new name is already the app\'s', function 
         ->and(Schema::hasTable('account_statuses'))->toBeTrue();
 });
 
+it('leaves an app\'s own table under an old name alone', function () use ($migration) {
+    $migration('update_tables_to_descriptive_names')->down();
+    Schema::rename('invitations', 'concierge_invitations_kept');
+    Schema::create('invitations', fn ($table) => $table->id());
+    Schema::table('invitations', fn ($table) => $table->string('email'));
+    DB::table('invitations')->insert(['email' => 'app@example.test']);
+
+    $migration('update_tables_to_descriptive_names')->up();
+
+    expect(DB::table('invitations')->value('email'))->toBe('app@example.test')
+        ->and(Schema::hasTable('member_invitations'))->toBeFalse()
+        ->and(Schema::hasTable('workspace_memberships'))->toBeTrue()
+        ->and(Schema::hasTable('user_statuses'))->toBeTrue();
+});
+
 it('refuses, renaming nothing, when a plain name is already the app\'s', function () use ($migration) {
     $migration('update_tables_to_descriptive_names')->down();
     $migration('update_concierge_tables_to_plain_names')->down();
