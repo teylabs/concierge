@@ -2,6 +2,14 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.19.1\] - 2026-12-20
+
+- Security mail sends two-factor turned on as `two_factor_confirmed`, the kit's SecurityNotice type, so an app moving from the kit's notices keeps its key. `two_factor_enabled`, v0.19.0's name, is still accepted.
+
+### Upgrade
+
+- If your app matched on `two_factor_enabled`, match on `two_factor_confirmed` too.
+
 ## \[0.19.0\] - 2026-12-20
 
 Membership and security mail, both off by default so an upgrading app sends nothing new.
@@ -9,10 +17,12 @@ Membership and security mail, both off by default so an upgrading app sends noth
 ### Added
 
 - Membership mail (`notifications.membership`). The person a change is about hears of it, unless they made it themselves:
+  
   - `MemberRolesChangedNotification`, `MembershipRemovedNotification`, `MembershipSuspendedNotification` (with the reason), `MembershipReinstatedNotification` and `OwnershipTransferredNotification`, in category `membership`;
   - `InvitationAcceptedNotification`, in category `people`, sent to the inviter for workspace and app-wide invitations alike.
   
 - Security mail (`notifications.security`). One `SecurityNoticeNotification` per change to how a person signs in, with when and from where:
+  
   - a new password, and a new email address (sent to the old address);
   - two-factor turned on or off, and new recovery codes;
   - a passkey added or removed;
@@ -20,7 +30,9 @@ Membership and security mail, both off by default so an upgrading app sends noth
     It is in the locked `security` category, always mailed, and on in local-login-only apps too.
   
 - `Concierge::mailSenderUsing(fn (Workspace $workspace) => MailIdentity)` sends a workspace's mail as that workspace. Invitations fall back to it.
+  
 - `Concierge::notificationChannelsUsing(fn ($notifiable, $notification) => [...])` lets the app's notification preferences pick channels by `notificationCategory()`.
+  
 
 ### Upgrade
 
