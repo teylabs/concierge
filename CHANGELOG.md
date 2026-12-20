@@ -2,6 +2,15 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.19.5\] - 2026-12-20
+
+- `Concierge::inWorkspace()` enters a Spatie tenant's workspace only once when `Tenancy\Tasks\ConciergeContextTask` is a switch task. Before, a job that isn't tenant-aware, run synchronously inside, still saw the workspace and permission team. It now sees neither, and both come back once it ends.
+- `RlsQueuedHandler` takes a tenant-aware job's workspace only from Spatie's current tenant when the app has a Spatie tenant model. A context left over from the caller no longer stands in, so such a job with no tenant fails with `rls_workspace_required`. Apps without a Spatie tenant model still use Concierge's current workspace.
+
+### Upgrade
+
+- Nothing to do. If a plain (not tenant-aware) job relied on seeing the workspace when dispatched synchronously inside `inWorkspace()`, mark it `TenantAware`.
+
 ## \[0.19.4\] - 2026-12-20
 
 - A member who owns no workspace can delete their account. Deleting the user row ends each open membership as if they left (roles and scopes go, `MembershipRemoved` is dispatched), then deletes their membership rows and scopes. References from ownerships and accepted invitations are set to null. Before this, the delete failed on the foreign key from `memberships.user_id`.
