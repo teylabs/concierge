@@ -199,11 +199,13 @@ final class Rls
      * row when there is none (`workspace_required`), so a row written outside a workspace fails rather than coming out unprotected, then protects
      * the table. `$shared` lists the values of `$typeColumn` (morph types; null for a row with none) whose rows belong to no workspace, such as a
      * person's avatar: the trigger leaves them as written, and the policy shows every workspace those rows while their `workspace_id` is null.
-     * Rows already in the table keep a null `workspace_id`; one of any other type is shown to no workspace until the app fills it. Idempotent.
+     * Rows already in the table keep a null `workspace_id`; one of any other type is shown to no workspace until the app fills it. With `$fill`
+     * false the trigger never fills: a row the app's code wrote with no `workspace_id` (one whose owning record it could not see) is refused
+     * (`workspace_required`) rather than taking the transaction's workspace, so the app's own stamping stays the only source. Idempotent.
      *
      * @param  list<string|null>  $shared
      */
-    public static function stamp(string $table, array $shared = [], string $typeColumn = 'model_type', ?string $connection = null): void
+    public static function stamp(string $table, array $shared = [], string $typeColumn = 'model_type', ?string $connection = null, bool $fill = true): void
     {
         $owner = config('concierge.tenancy.rls.enabled', false) ? self::owner($connection) : null;
         $schema = ($owner ?? DB::connection($connection))->getSchemaBuilder();
@@ -226,12 +228,13 @@ final class Rls
             $types === [] ? null : $row.$type.' in ('.implode(', ', array_map(fn (string $value): string => $pdo->quote($value), $types)).')',
         ])) ?: 'false';
         $exempt = $isShared('new.');
+        $fillFrom = $fill ? $setting : 'null';
         $function = self::identifier(substr('concierge_stamp_'.$table, 0, 63));
         $owner->statement(<<<SQL
             create or replace function {$function}() returns trigger language plpgsql as \$stamp\$
             begin
                 if new.workspace_id is null and not coalesce({$exempt}, false) then
-                    new.workspace_id := {$setting};
+                    new.workspace_id := {$fillFrom};
                     if new.workspace_id is null then
                         raise exception 'workspace_required: a row in % needs a workspace', TG_TABLE_NAME using errcode = 'check_violation';
                     end if;
