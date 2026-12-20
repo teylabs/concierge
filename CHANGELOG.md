@@ -2,6 +2,15 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.19.4\] - 2026-12-20
+
+- A member who owns no workspace can delete their account. Deleting the user row ends each open membership as if they left (roles and scopes go, `MembershipRemoved` is dispatched), then deletes their membership rows and scopes. References from ownerships and accepted invitations are set to null. Before this, the delete failed on the foreign key from `memberships.user_id`.
+
+### Upgrade
+
+- Run your delete-account action in a database transaction. Concierge locks the user row while it ends the memberships, so a membership added at the same moment can't stop the delete halfway.
+- A soft delete still keeps the memberships, so a restore brings them back. The kit engine keeps its own team rows.
+
 ## \[0.19.3\] - 2026-12-20
 
 - Membership mail and workspace invitations pass the workspace's name to their mail view as `$workspaceName`. A published mail layout can show the practice in the header with `{{ $workspaceName ?? config('app.name') }}`, in place of Laravel's default `config('app.name')`.
