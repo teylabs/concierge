@@ -2,6 +2,33 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.18.0\] - 2026-12-20
+
+Concierge's half of the Hubvertical readiness scope: tenancy on spatie/laravel-multitenancy, tables a package writes stamped with their workspace, an audit trail on spatie/laravel-activitylog, and the sole-owner rule before account deletion.
+
+### Added
+
+- `Tey\Concierge\Tenancy\Tasks\ConciergeContextTask` and `FlushFeatureCacheTask`, switch-tenant tasks for spatie/laravel-multitenancy. The first makes the current tenant Concierge's current workspace and permission team; the second flushes Laravel Pennant when the workspace changes.
+- `Tey\Concierge\Tenancy\RlsQueuedHandler`, bound as the queue's job runner when RLS is on and Spatie multitenancy is installed. A tenant-aware job runs inside its workspace's RLS transaction and fails closed (`rls_workspace_required`) without one. Any other job runs with no workspace id, even when dispatched synchronously inside a workspace.
+- `Rls::stamp($table, shared: [...], typeColumn: ...)` and `Rls::unstamp()`. They add `workspace_id` with a trigger that fills it from the transaction, refuse rows written outside a workspace (`workspace_required`) and protect the table. Shared types (such as a person's avatar) stay visible to every workspace. A row that existed before stamping is shown to no workspace until it is backfilled, unless its type is shared.
+- A migration that stamps the tables in `tenancy.rls.tenant_tables` with RLS on: `media` and `activity_log` by default.
+- `concierge:rls:check` fails while a tenant table exists without `workspace_id`.
+- Audit trail: with spatie/laravel-activitylog installed and migrated, Concierge's events and every sign-in and sign-out are written to the `concierge` log (`audit.enabled`).
+- `Concierge::assertCanDeleteAccount($user)`.
+- README: backup role and restore runbook for row-level security.
+
+### Changed
+
+- `Concierge::inWorkspace()` takes a workspace id. It makes a Spatie tenant current through `execute()`, and dispatches a returned pending dispatch, chain or batch inside the workspace, returning null with a warning.
+- Deleting the account of a workspace owner is refused with a validation error on `password`. This covers the starter kit's teams engine too. App-wide, the last owner was already refused.
+
+### Upgrade
+
+- New suggests: spatie/laravel-multitenancy, spatie/laravel-activitylog, laravel/pennant. Nothing changes until you install them.
+- With RLS on, run `php artisan migrate` on the admin connection. It stamps `media` and `activity_log` if they exist. Seeders and imports that write those tables then run inside `Concierge::inWorkspace()`. Backfill `workspace_id` on rows that existed before, of types that aren't shared.
+- Transfer ownership before deleting a workspace owner's account.
+- Kit apps: nothing changes until the kit switches its tasks and handler to these classes.
+
 ## \[0.17.0\] - 2026-12-20
 
 ### Added
