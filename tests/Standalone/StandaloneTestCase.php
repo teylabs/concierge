@@ -34,6 +34,8 @@ class StandaloneTestCase extends TestCase
         $app['config']->set('concierge.features.membership', false);
         $app['config']->set('concierge.mode', null);
         $app['config']->set('concierge.models.workspace', null);
+        // Security mail is about the account, so it listens with membership off too.
+        $app['config']->set('concierge.notifications.security', true);
     }
 
     protected function defineEnvironment($app)

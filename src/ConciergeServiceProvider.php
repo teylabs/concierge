@@ -286,6 +286,8 @@ class ConciergeServiceProvider extends PackageServiceProvider
         RequestMemo::listen($this->app);
         // Checked in every set-up app, so a devices block Concierge can't honour never boots quietly.
         SignedInDevices::validate();
+        // About the account, not a membership, so on in local-login-only apps too.
+        SendSecurityMail::register();
 
         if (! static::membershipEnabled()) {
             // Concierge's migrations, signed_in_devices among them, run only with membership on.
@@ -302,7 +304,6 @@ class ConciergeServiceProvider extends PackageServiceProvider
         $this->bootTenancy();
         RecordActivity::register();
         SendMembershipMail::register();
-        SendSecurityMail::register();
         $this->bootDevices();
         Event::listen(Validated::class, RefuseDeactivatedUser::class);
         Event::listen(Login::class, [InvitationHandoff::class, 'resume']);

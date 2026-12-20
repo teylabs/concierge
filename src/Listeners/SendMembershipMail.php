@@ -29,7 +29,7 @@ use Tey\Concierge\Support\MailIdentity;
 /**
  * Membership mail (notifications.membership, off by default so an upgrading app sends nothing new): the person a change is about hears of it,
  * unless they made it themselves. Roles changed, removed, suspended, reinstated, and ownership transferred (both sides) go to the member; an
- * accepted invitation goes to whoever sent it.
+ * accepted invitation goes to whoever sent it, app-wide invitations included.
  */
 final class SendMembershipMail
 {
@@ -43,7 +43,12 @@ final class SendMembershipMail
 
     public function handle(MemberRolesChanged|MembershipRemoved|MembershipSuspended|MembershipReinstated|OwnershipTransferred|InvitationAccepted $event): void
     {
+        // An app-wide invitation has no workspace: its acceptance is told as the app, with the app's mail defaults.
         if ($event->workspaceId === null) {
+            if ($event instanceof InvitationAccepted) {
+                $this->accepted($event, (string) config('app.name'), null);
+            }
+
             return;
         }
         $workspace = ConciergeModels::workspace()::query()->find($event->workspaceId);
