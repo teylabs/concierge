@@ -14,6 +14,7 @@ use Tey\Concierge\Concierge;
 use Tey\Concierge\Events\MembershipRemoved;
 use Tey\Concierge\Listeners\SendMembershipMail;
 use Tey\Concierge\Notifications\InvitationAcceptedNotification;
+use Tey\Concierge\Notifications\InvitationNotification;
 use Tey\Concierge\Notifications\MemberRolesChangedNotification;
 use Tey\Concierge\Notifications\MembershipReinstatedNotification;
 use Tey\Concierge\Notifications\MembershipRemovedNotification;
@@ -104,4 +105,13 @@ it('sends as the workspace through mailSenderUsing, invitations too, and on the 
     expect($concierge->invitationSender(InviteMember::run($this->owner, $this->acme, 'carol@example.test', new GrantSet(['presenter']))->invitation)?->fromAddress)->toBe('hello@acme.test');
     $concierge->invitationSenderUsing(fn () => new MailIdentity('invites@acme.test'));
     expect($concierge->invitationSender(InviteMember::run($this->owner, $this->acme, 'dave@example.test', new GrantSet(['presenter']))->invitation)?->fromAddress)->toBe('invites@acme.test');
+});
+
+it('gives the mail layout the workspace\'s name for its header, and still renders with Laravel\'s own layout', function () {
+    $mail = (new MembershipRemovedNotification('Acme'))->toMail($this->alice);
+    $invitation = (new InvitationNotification('Acme', 'https://example.test/i', now()))->toMail($this->alice);
+
+    expect($mail->viewData)->toBe(['workspaceName' => 'Acme'])
+        ->and($invitation->viewData)->toBe(['workspaceName' => 'Acme'])
+        ->and((string) $mail->render())->toContain('You no longer have access to Acme.');
 });
