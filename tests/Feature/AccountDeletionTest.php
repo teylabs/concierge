@@ -1,8 +1,11 @@
 <?php
 
+use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
 use Tey\Concierge\Actions\TransferOwnership;
 use Tey\Concierge\Concierge;
+use Tey\Concierge\Events\MembershipRemoved;
+use Tey\Concierge\Models\Membership;
 use Workbench\App\Models\User;
 
 function owner_refused(string $message): Closure
@@ -44,4 +47,18 @@ it('lets a member who owns nothing, and someone with no workspace, delete their 
     $loner->delete();
 
     expect(User::query()->find($loner->id))->toBeNull();
+});
+
+it('lets a member who owns nothing delete their account: their memberships end and their rows go', function () {
+    Event::fake([MembershipRemoved::class]);
+    $globex = host_workspace('Globex', host_user('globex-owner'));
+    join_as($globex, $globex->owner()->user, $this->alice);
+
+    app(Concierge::class)->assertCanDeleteAccount($this->alice);
+    $this->alice->delete();
+
+    expect(User::query()->find($this->alice->id))->toBeNull()
+        ->and(Membership::query()->where('user_id', $this->alice->id)->exists())->toBeFalse()
+        ->and(Membership::query()->whereKey($this->owner->membershipIn($this->acme)->id)->exists())->toBeTrue();
+    Event::assertDispatchedTimes(MembershipRemoved::class, 2);
 });
