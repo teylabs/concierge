@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Route;
 use Tey\Concierge\Actions\SyncRoleDefinitions;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Enums\Mode;
@@ -31,7 +32,7 @@ it('creates an owner with a random hash and a usable password broker link, only 
         ->and(app(Concierge::class)->isOwner($target))->toBeTrue();
 
     Notification::assertSentTo($user, SetPasswordNotification::class, function (SetPasswordNotification $notification) use ($user) {
-        Illuminate\Support\Facades\Route::get('/reset-password/{token}', fn () => 'reset')->name('password.reset');
+        Route::get('/reset-password/{token}', fn () => 'reset')->name('password.reset');
         $mail = $notification->toMail($user);
         expect($mail->subject)->toStartWith('Set your password for')
             ->and(implode(' ', $mail->introLines))->not->toContain('reset')
