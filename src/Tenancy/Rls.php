@@ -115,8 +115,8 @@ final class Rls
      */
     public static function protect(string $table, string $column = 'workspace_id', ?string $policy = null, ?string $connection = null): void
     {
-        $db = self::owner($connection);
-        if (! config('concierge.tenancy.rls.enabled', false) || $db->getDriverName() !== 'pgsql') {
+        $db = config('concierge.tenancy.rls.enabled', false) ? self::owner($connection) : null;
+        if ($db?->getDriverName() !== 'pgsql') {
             return;
         }
         $policy ??= self::policy();
@@ -129,19 +129,30 @@ final class Rls
         $db->statement('create policy '.self::identifier($policy).' on '.$t.' using ('.$match.') with check ('.$match.')');
     }
 
-    /** The connection protect() and unprotect() alter tables on. */
-    private static function owner(?string $connection): Connection
+    /**
+     * The connection protect() and unprotect() alter tables on: the one passed, else, when the migration runs on PostgreSQL (the default
+     * connection, which `migrate --database` sets), the admin connection or that one. Null when the migration runs on another driver, such
+     * as an app's SQLite tests, so the admin connection is never opened there.
+     */
+    private static function owner(?string $connection): ?Connection
     {
-        $name = $connection ?? config('concierge.tenancy.rls.admin_connection');
+        if ($connection === null) {
+            $default = (string) config('database.default');
+            if (self::driver($default) !== 'pgsql') {
+                return null;
+            }
+            $admin = config('concierge.tenancy.rls.admin_connection');
+            $connection = is_string($admin) ? $admin : $default;
+        }
 
-        return DB::connection(is_string($name) ? $name : null);
+        return DB::connection($connection);
     }
 
     /** The reverse of protect(), for a migration's down(). */
     public static function unprotect(string $table, ?string $policy = null, ?string $connection = null): void
     {
         $db = self::owner($connection);
-        if ($db->getDriverName() !== 'pgsql') {
+        if ($db?->getDriverName() !== 'pgsql') {
             return;
         }
         $policy ??= self::policy();

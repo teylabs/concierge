@@ -1,10 +1,13 @@
 <?php
 
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Tey\Concierge\Actions\SuspendMembership;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Support\CurrentWorkspace;
+use Tey\Concierge\Tenancy\Rls;
+use Tey\Concierge\Tests\TestCase;
 
 beforeEach(function () {
     $this->owner = host_user('owner');
@@ -130,4 +133,18 @@ it('fails the RLS readiness check when RLS is on but the runtime connection is n
     config()->set('concierge.tenancy.rls.enabled', true);
 
     $this->artisan('concierge:rls:check')->expectsOutputToContain('not PostgreSQL')->assertFailed();
+});
+
+it('leaves protect() and unprotect() alone when the migration runs on another driver, never opening the admin connection', function () {
+    if (TestCase::usesPostgres()) {
+        $this->markTestSkipped('Needs a non-PostgreSQL default connection, as an app\'s SQLite tests have.');
+    }
+    config()->set('concierge.tenancy.rls.enabled', true);
+    config()->set('concierge.tenancy.rls.admin_connection', 'owner');
+    config()->set('database.connections.owner', ['driver' => 'pgsql', 'host' => '127.0.0.1', 'port' => 1, 'database' => 'unreachable', 'username' => 'nobody', 'password' => '']);
+
+    Rls::protect('documents');
+    Rls::unprotect('documents');
+
+    expect(array_keys(DB::getConnections()))->not->toContain('owner');
 });
