@@ -103,8 +103,8 @@ class Concierge
             $model = ConciergeModels::workspace();
             $workspace = $model::query()->findOrFail($workspace);
         }
-        // The call site, for the warning below; taken here, as RLS adds frames between it and the callback.
-        $caller = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 1)[0];
+        // The call site, for the warning below: this method's own frame holds where it was called from, unless that was the facade.
+        $caller = array_values(array_filter(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 3), fn (array $frame): bool => ! str_ends_with($frame['file'] ?? '', 'Facades'.DIRECTORY_SEPARATOR.'Facade.php')))[0] ?? [];
         $site = ($caller['file'] ?? '?').':'.($caller['line'] ?? '?');
         $run = fn (): mixed => $this->context()->run($workspace, fn (): mixed => Rls::within((int) $workspace->getKey(), fn (): mixed => $this->dispatchReturned($callback(), $site)));
 

@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Log;
 use Spatie\Multitenancy\Jobs\NotTenantAware;
 use Spatie\Multitenancy\Jobs\TenantAware;
 use Tey\Concierge\Concierge;
+use Tey\Concierge\Facades\Concierge as ConciergeFacade;
 use Tey\Concierge\Tenancy\Rls;
 use Tey\Concierge\Tenancy\RlsQueuedHandler;
 use Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask;
@@ -50,6 +51,17 @@ class NotTenantAwareJob extends RecordsWorkspaceJob implements NotTenantAware {}
 
 class TenantAwareNotice extends Notification implements TenantAware {}
 
+/** A queueable wrapper of the app's own, mapped in multitenancy.queueable_to_job. */
+class WrapsAJob
+{
+    public function __construct(public object $wrapped) {}
+
+    public function inner(): object
+    {
+        return $this->wrapped;
+    }
+}
+
 beforeEach(function () {
     SeenWorkspace::$runs = [];
     $this->workspace = TenantWorkspace::query()->findOrFail(host_workspace('Acme', host_user('owner'))->id);
@@ -84,10 +96,30 @@ it('dispatches a returned pending dispatch inside the workspace, returns null an
     foreach ([1, 2] as $ignored) {
         $results[] = app(Concierge::class)->inWorkspace($this->workspace, fn () => RecordsWorkspaceJob::dispatch());
     }
+    // Two more sites, through the facade: each is named by its own line, never the facade's.
+    $results[] = ConciergeFacade::inWorkspace($this->workspace, fn () => RecordsWorkspaceJob::dispatch());
+    $results[] = ConciergeFacade::inWorkspace($this->workspace, fn () => RecordsWorkspaceJob::dispatch());
 
-    expect($results)->toBe([null, null])
-        ->and(array_column(SeenWorkspace::$runs, 'workspace'))->toBe([$this->workspace->id, $this->workspace->id]);
-    Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context): bool => str_contains($message, 'returned a pending dispatch') && $context['job'] === RecordsWorkspaceJob::class);
+    expect($results)->toBe([null, null, null, null])
+        ->and(array_column(SeenWorkspace::$runs, 'workspace'))->toBe(array_fill(0, 4, $this->workspace->id));
+    $sites = [];
+    Log::shouldHaveReceived('warning')->times(3)->withArgs(function (string $message, array $context) use (&$sites): bool {
+        $sites[] = $context['site'];
+
+        return str_contains($message, 'returned a pending dispatch') && $context['job'] === RecordsWorkspaceJob::class;
+    });
+    expect(array_map(fn (string $site): string => basename($site), $sites))->each->toStartWith('MultitenancyTest.php:')
+        ->and(array_unique($sites))->toHaveCount(3);
+});
+
+it('runs a job that is not tenant-aware with no workspace id, even dispatched synchronously inside one', function () {
+    app(Concierge::class)->inWorkspace($this->workspace, function () {
+        NotTenantAwareJob::dispatchSync();
+        SeenWorkspace::record();
+    });
+
+    $rls = TestCase::usesPostgres() ? $this->workspace->id : null;
+    expect(array_column(SeenWorkspace::$runs, 'rls'))->toBe([null, $rls]);
 });
 
 it('runs the queue through RlsQueuedHandler, with a tenant-aware job inside its workspace', function () {
@@ -114,6 +146,10 @@ it('decides tenant awareness by spatie\'s rules: interfaces, then the lists, the
 
     config()->set('multitenancy.tenant_aware_jobs', [RecordsWorkspaceJob::class]);
     expect(RlsQueuedHandler::tenantAware(new RecordsWorkspaceJob))->toBeTrue();
+
+    config()->set('multitenancy.queueable_to_job', [WrapsAJob::class => 'inner']);
+    expect(RlsQueuedHandler::tenantAware(new WrapsAJob(new TenantAwareRecordsWorkspaceJob)))->toBeTrue()
+        ->and(RlsQueuedHandler::tenantAware(new WrapsAJob(new NotTenantAwareJob)))->toBeFalse();
 
     config()->set('multitenancy.tenant_aware_jobs', []);
     config()->set('multitenancy.queues_are_tenant_aware_by_default', true);

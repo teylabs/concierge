@@ -22,8 +22,12 @@ class RlsQueuedHandler extends CallQueuedHandler
 {
     protected function dispatchThroughMiddleware(Job $job, $command)
     {
-        if (! Rls::enabled() || ! self::tenantAware($command)) {
+        if (! Rls::enabled()) {
             return parent::dispatchThroughMiddleware($job, $command);
+        }
+        if (! self::tenantAware($command)) {
+            // Run synchronously inside a workspace (dispatchSync, the sync queue), it would otherwise share the caller's transaction and its id.
+            return Rls::outside(fn (): mixed => parent::dispatchThroughMiddleware($job, $command));
         }
         $tenant = config('multitenancy.tenant_model');
         $workspace = (is_string($tenant) && is_a($tenant, IsTenant::class, true) ? $tenant::current() : null)
@@ -33,15 +37,13 @@ class RlsQueuedHandler extends CallQueuedHandler
         return Rls::within((int) $workspace->getKey(), fn (): mixed => parent::dispatchThroughMiddleware($job, $command));
     }
 
-    /** Spatie's order: the interfaces, then the lists, then the default. A queued mailable, notification or listener is declared on the class it wraps. */
+    /**
+     * Spatie's order: the interfaces, then the lists, then the default. A queued mailable, notification, listener or any other wrapper in
+     * `multitenancy.queueable_to_job` is declared on what it wraps, read as Spatie reads it (a method of that name, else the property).
+     */
     public static function tenantAware(mixed $command): bool
     {
-        $inner = match (true) {
-            isset($command->mailable) => $command->mailable,
-            isset($command->notification) => $command->notification,
-            isset($command->class) && is_string($command->class) => $command->class,
-            default => $command,
-        };
+        $inner = self::unwrap($command);
         $class = is_object($inner) ? $inner::class : (string) $inner;
         if (is_a($class, (string) config('multitenancy.tenant_aware_interface', TenantAware::class), true)) {
             return true;
@@ -58,5 +60,19 @@ class RlsQueuedHandler extends CallQueuedHandler
         }
 
         return config('multitenancy.queues_are_tenant_aware_by_default') === true;
+    }
+
+    private static function unwrap(mixed $command): mixed
+    {
+        if (! is_object($command)) {
+            return $command;
+        }
+        $wraps = (array) config('multitenancy.queueable_to_job', []);
+        $member = $wraps[$command::class] ?? null;
+        if (! is_string($member)) {
+            return $command;
+        }
+
+        return method_exists($command, $member) ? $command->{$member}() : ($command->{$member} ?? $command);
     }
 }

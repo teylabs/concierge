@@ -111,6 +111,36 @@ final class Rls
         }
     }
 
+    /**
+     * Runs `$fn` with no workspace id set: inside a transaction that carries one (a job run synchronously inside a workspace), the id is cleared
+     * for the rest of `$fn` and put back afterwards, also when `$fn` throws. Outside a transaction, or off, it just runs `$fn`.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $fn
+     * @return T
+     */
+    public static function outside(Closure $fn): mixed
+    {
+        if (! self::enabled()) {
+            return $fn();
+        }
+        $db = DB::connection(self::connection());
+        if ($db->transactionLevel() === 0 || ($previous = self::read($db)) === null) {
+            return $fn();
+        }
+        self::set($db, '');
+        try {
+            return $fn();
+        } finally {
+            try {
+                self::set($db, $previous);
+            } catch (Throwable) {
+                // An aborted transaction refuses every statement; it rolls back, and the setting with it.
+            }
+        }
+    }
+
     /** The workspace id the current transaction carries, or null (none set, RLS off, or another driver). */
     public static function current(): ?int
     {
@@ -168,7 +198,8 @@ final class Rls
      * With RLS on and PostgreSQL, it adds a trigger that fills a new row's empty `workspace_id` from the transaction's workspace and refuses the
      * row when there is none (`workspace_required`), so a row written outside a workspace fails rather than coming out unprotected, then protects
      * the table. `$shared` lists the values of `$typeColumn` (morph types; null for a row with none) whose rows belong to no workspace, such as a
-     * person's avatar: the trigger leaves them as written, and the policy shows every workspace the rows whose `workspace_id` is null. Idempotent.
+     * person's avatar: the trigger leaves them as written, and the policy shows every workspace those rows while their `workspace_id` is null.
+     * Rows already in the table keep a null `workspace_id`; one of any other type is shown to no workspace until the app fills it. Idempotent.
      *
      * @param  list<string|null>  $shared
      */
@@ -189,11 +220,12 @@ final class Rls
         $type = self::identifier($typeColumn);
         $setting = 'nullif(current_setting('.$pdo->quote(self::setting()).', true), \'\')::bigint';
         $types = array_values(array_filter($shared, 'is_string'));
-        $exempt = array_filter([
-            in_array(null, $shared, true) ? 'new.'.$type.' is null' : null,
-            $types === [] ? null : 'new.'.$type.' in ('.implode(', ', array_map(fn (string $value): string => $pdo->quote($value), $types)).')',
-        ]);
-        $exempt = $exempt === [] ? 'false' : implode(' or ', $exempt);
+        // Whether a row's type is shared, written for the trigger's new row ('new.') and for the policy's table row ('').
+        $isShared = fn (string $row): string => implode(' or ', array_filter([
+            in_array(null, $shared, true) ? $row.$type.' is null' : null,
+            $types === [] ? null : $row.$type.' in ('.implode(', ', array_map(fn (string $value): string => $pdo->quote($value), $types)).')',
+        ])) ?: 'false';
+        $exempt = $isShared('new.');
         $function = self::identifier(substr('concierge_stamp_'.$table, 0, 63));
         $owner->statement(<<<SQL
             create or replace function {$function}() returns trigger language plpgsql as \$stamp\$
@@ -215,7 +247,9 @@ final class Rls
 
             return;
         }
-        $match = '(workspace_id is null or workspace_id = '.$setting.')';
+        // A null row is shared only when its type is: a row of any other type with none (one written before the table was stamped) is shown
+        // to no workspace until the app fills its workspace_id, rather than to every one.
+        $match = '(workspace_id = '.$setting.' or (workspace_id is null and coalesce('.$isShared('').', false)))';
         $owner->statement('alter table '.$t.' enable row level security');
         $owner->statement('alter table '.$t.' force row level security');
         $owner->statement('drop policy if exists '.self::identifier(self::policy()).' on '.$t);

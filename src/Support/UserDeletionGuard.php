@@ -8,8 +8,10 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
 use Tey\Concierge\ConciergeServiceProvider;
 use Tey\Concierge\Contracts\Member;
+use Tey\Concierge\Contracts\MembershipSource;
 use Tey\Concierge\Contracts\Workspace;
 use Tey\Concierge\Enums\Mode;
+use Tey\Concierge\Enums\WorkspaceEngine;
 
 /**
  * Keeps the host's own "delete account" working. account_statuses.user_id
@@ -94,6 +96,12 @@ final class UserDeletionGuard
     /** @return list<string> the names of the workspaces the user owns */
     private function ownedWorkspaces(Member $user): array
     {
+        // The starter kit's teams keep ownership on their own memberships, which the bound source reads.
+        if (WorkspaceEngine::configured() === WorkspaceEngine::Kit) {
+            $owned = array_filter(app(MembershipSource::class)->workspacesOf($user), fn (WorkspaceMember $member): bool => $member->owner);
+
+            return array_values(array_map(fn (WorkspaceMember $member): string => $member->workspace->conciergeName(), $owned));
+        }
         $ownerships = (new (ConciergeModels::ownership()))->getTable();
         $memberships = (new (ConciergeModels::membership()))->getTable();
         $ids = DB::table($ownerships)->join($memberships, $memberships.'.id', '=', $ownerships.'.membership_id')

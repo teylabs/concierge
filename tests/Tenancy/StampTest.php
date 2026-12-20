@@ -74,6 +74,19 @@ it('leaves shared types unstamped and visible to every workspace, and still refu
     expect(fn () => ($this->insert)('stray'))->toThrow(QueryException::class, 'workspace_required');
 });
 
+it('shows a row stamped before it existed to no workspace unless its type is shared', function () {
+    DB::connection('pgsql')->table(STAMP_TABLE)->insert([['model_type' => 'job', 'name' => 'old report'], ['model_type' => 'user', 'name' => 'old avatar']]);
+
+    Rls::stamp(STAMP_TABLE, shared: ['user']);
+
+    expect(Rls::within(1, $this->names))->toBe(['old avatar'])
+        ->and(($this->names)())->toBe(['old avatar']);
+
+    DB::connection('pgsql')->table(STAMP_TABLE)->where('name', 'old report')->update(['workspace_id' => 1]);
+    expect(Rls::within(1, $this->names))->toBe(['old report', 'old avatar'])
+        ->and(Rls::within(2, $this->names))->toBe(['old avatar']);
+});
+
 it('is idempotent, and unstamp() removes the trigger and policy but keeps the column', function () {
     Rls::stamp(STAMP_TABLE);
     Rls::stamp(STAMP_TABLE);
