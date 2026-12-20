@@ -87,6 +87,17 @@ it('shows a row stamped before it existed to no workspace unless its type is sha
         ->and(Rls::within(2, $this->names))->toBe(['old avatar']);
 });
 
+it('with fill off, refuses a row the app wrote without a workspace instead of taking the transaction\'s', function () {
+    Rls::stamp(STAMP_TABLE, shared: ['user'], fill: false);
+
+    // The app could not see the owning record, so it wrote no workspace: refused, even inside a workspace.
+    expect(fn () => Rls::within(1, fn () => ($this->insert)('stray')))->toThrow(QueryException::class, 'workspace_required');
+    Rls::within(1, fn () => $this->runtime->table(STAMP_TABLE)->insert(['model_type' => 'job', 'name' => 'stamped', 'workspace_id' => 1]));
+    ($this->insert)('avatar', 'user');
+
+    expect(Rls::within(1, $this->names))->toBe(['stamped', 'avatar']);
+});
+
 it('is idempotent, and unstamp() removes the trigger and policy but keeps the column', function () {
     Rls::stamp(STAMP_TABLE);
     Rls::stamp(STAMP_TABLE);
