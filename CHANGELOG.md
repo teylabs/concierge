@@ -2,6 +2,14 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.19.2\] - 2026-12-20
+
+- `Rls::stamp(..., fill: false)`: the trigger never fills an empty `workspace_id` from the transaction, so a row the app wrote without one is refused (`workspace_required`). Use it where your code stamps rows itself, such as a media model that copies `workspace_id` from its owner. A record the current workspace can't see then gives a refused write, not a row stamped with the wrong workspace.
+
+### Upgrade
+
+- Nothing changes by default. To opt in on a table Concierge already stamped, call `Rls::stamp('media', shared: [...], fill: false)` in a migration of your own.
+
 ## \[0.19.1\] - 2026-12-20
 
 - Security mail sends two-factor turned on as `two_factor_confirmed`, the kit's SecurityNotice type, so an app moving from the kit's notices keeps its key. `two_factor_enabled`, v0.19.0's name, is still accepted.
