@@ -179,7 +179,10 @@ class OwnersCommand extends Command
         if ($created) {
             // A welcome with a set-password link, not Laravel's reset copy; still the broker's token and throttle.
             $name = $workspace ? $workspace->conciergeName() : (string) config('app.name');
-            $status = Password::broker()->sendResetLink(['email' => $email], fn ($owner, string $token) => $owner->notify(new SetPasswordNotification($token, $name)));
+            // A model without the Notifiable trait keeps its own CanResetPassword notification, as before.
+            $status = Password::broker()->sendResetLink(['email' => $email], fn (CanResetPassword $owner, string $token) => method_exists($owner, 'notify')
+                ? $owner->notify(new SetPasswordNotification($token, $name))
+                : $owner->sendPasswordResetNotification($token));
 
             if ($status !== Password::ResetLinkSent) {
                 throw new RuntimeException("Password broker did not send a set-password link to {$email} ({$status}); this owner's changes were rolled back. Check auth.defaults.passwords and that broker's provider and throttle in config/auth.php, then rerun php artisan concierge:owners after the throttle period.");
