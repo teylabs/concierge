@@ -2,6 +2,22 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.17.0\] - 2026-12-20
+
+### Added
+
+- **Invitations sent as the workspace:** `Concierge::invitationSenderUsing(fn (Invitation $invitation) => new MailIdentity(...))` sets the sender, reply-to, sign-off and timezone of workspace invitations. The expiry is shown in that timezone, else `app.timezone`, and always names its zone.
+- `Registration::invitedEmail()` gives the app's register page the invited email to prefill. The invitation page's `register` link now carries `?invitation=<token>`.
+
+### Changed
+
+- `concierge:owners` welcomes a new owner with "Set your password for <workspace>" (`SetPasswordNotification`) instead of Laravel's reset mail. It uses the same broker token and throttle. A user model without the Notifiable trait keeps its own reset notification.
+- README: roles are the app's to name, and an invite-only app should set registration to `invitation`.
+
+### Upgrade
+
+Tests that assert `ResetPassword` for `concierge:owners` should assert `SetPasswordNotification` instead. The default roles and registration mode are unchanged.
+
 ## \[0.16.1\] - 2026-12-20
 
 ### Fixed
