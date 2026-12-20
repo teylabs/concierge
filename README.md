@@ -298,7 +298,7 @@ When the wrong account opens an invitation, the page names both emails and offer
 
 ### Workspace Routes and Row-Level Security
 
-For your own workspace routes, `concierge.workspace` is one middleware group: the session's current workspace (as the member routes use it), `concierge.member`, then `concierge.rls`. Concierge runs all three ahead of route-model binding, so a bound record is looked up inside the workspace's RLS transaction and a non-member is refused before any lookup. Switch the session's workspace with `Concierge::switchTo($user, $workspace)`, which refuses (an `AuthorizationException`) anyone who isn't an active member; `Concierge::workspacesOf($user)` lists a user's workspaces for a switcher, each a `WorkspaceMember` whose `guest` is true for scoped guest access. Outside HTTP (a job, a command, an MCP tool), run code with `Concierge::inWorkspace($workspace, fn () => ...)`.
+For your own workspace routes, `concierge.workspace` is one middleware group: the session's current workspace (as the member routes use it), `concierge.member`, then `concierge.rls`. Concierge runs all three ahead of route-model binding, so a bound record is looked up inside the workspace's RLS transaction and a non-member is refused before any lookup. Switch the session's workspace with `Concierge::switchTo($user, $workspace)`, which refuses (an `AuthorizationException`) anyone who isn't an active member; `Concierge::workspacesOf($user)` lists a user's workspaces for a switcher, each a `WorkspaceMember` whose `guest` is true for scoped guest access. Outside HTTP (a job, a command, an MCP tool), run code with `Concierge::inWorkspace($workspace, function () { ... })`; it also takes a workspace id. Pass a block closure: a job an arrow function dispatches is queued only after the workspace is left, so `inWorkspace()` dispatches a returned pending dispatch, chain or batch inside the workspace, returns null and logs a warning.
 
 PostgreSQL row-level security is a second lock under your own workspace scoping, off by default (`tenancy.rls.enabled`) and a no-op on other databases. Inside `concierge.rls`, `inWorkspace()` or `Rls::within($id, ...)`, the transaction carries the workspace id and the database shows and accepts only that workspace's rows; outside them a protected table shows nothing. A kit app keeps its policies with `tenancy.rls.setting` set to `kit.workspace_id` and `tenancy.rls.policy` to `kit_workspace`.
 
@@ -310,13 +310,48 @@ RLS needs two database logins: an owner that migrates and owns the tables, and a
 2. Add two connections in `config/database.php`, the default one as the runtime role and `owner` as the owner, and point Concierge at them in `config/concierge.php`: `'tenancy' => ['rls' => ['enabled' => true, 'admin_connection' => 'owner']]`.
 3. Make the runtime role: `DB_RUNTIME_PASSWORD=… php artisan concierge:rls:role app_runtime --database=owner`. It creates the role with no `BYPASSRLS`, grants it the tables the owner can grant, sets default privileges for tables made later, and names any table another role owns.
 4. Migrate as the owner: `php artisan migrate --database=owner`. Protect each workspace table in its migration with `Tey\Concierge\Tenancy\Rls::protect('notes')` (it runs on `tenancy.rls.admin_connection` when set, or a `connection:` you pass, and does nothing when the migration runs on another driver, such as your SQLite tests); each migrate grants new tables to the runtime role again.
-5. Check it before going live, in your deploy steps: `php artisan concierge:rls:check --require`. It fails when the runtime role could bypass RLS, a workspace table is unprotected or ungranted, or RLS is off.
+5. Check it before going live, in your deploy steps: `php artisan concierge:rls:check --require`. It fails when the runtime role could bypass RLS, a workspace table is unprotected or ungranted, a table in `tenancy.rls.tenant_tables` has no `workspace_id` column, or RLS is off.
 
 Protect only your own workspace tables; `tenancy.rls.except` is for those you deliberately leave open. Concierge's own tables (`memberships`, `membership_scopes`, `ownerships`, `invitations`, `owner_invitations`, `support_grants`, `support_sessions`, under their configured names), and Spatie's role tables when its team key is `workspace_id`, are never protected and never reported. Concierge reads them before `concierge.rls` sets a workspace (to find the current one and check membership and roles), or with none at all (an invitation opened by its token, a global role).
+
+#### Tables Your Code Doesn't Stamp
+
+Some tables are written by packages that know nothing of workspaces, such as Spatie's `media` and `activity_log`. `Rls::stamp('media', shared: [null, 'user'], typeColumn: 'model_type')` adds a `workspace_id` column, a trigger that fills it on insert from the transaction's workspace, and the policy. A row written outside a workspace is refused with `workspace_required`, so seed and import inside `inWorkspace()`. The types in `shared` (morph types in the type column, null for a row with none) belong to no workspace, such as a person's avatar: the trigger leaves them as written, and every workspace sees the shared rows whose `workspace_id` is null. Without `shared`, every row belongs to a workspace. `Rls::unstamp()` reverses it in a migration's `down()` and keeps the column.
+
+With RLS on, Concierge's own migration stamps the tables listed in `tenancy.rls.tenant_tables` that exist: `media` (by `model_type`) and `activity_log` (by `subject_type`), with the user model's rows and rows with no type shared unless an entry lists its own `shared`. A table that doesn't exist yet when it runs is skipped, and `concierge:rls:check` fails once it exists without a `workspace_id` column, until a migration of yours calls `Rls::stamp()`. A table that already has a `workspace_id` column (a feed table, say) and no policy is reported as an unprotected workspace table, as before.
+
+#### Queued Jobs and Spatie Multitenancy
+
+With `spatie/laravel-multitenancy` installed, your workspace model can be its tenant: implement `IsTenant` with Spatie's `ImplementsTenant` and `UsesMultitenancyConfig` traits, and name it in `multitenancy.tenant_model`. Add Concierge's switch tasks to `multitenancy.switch_tenant_tasks`: `Tey\Concierge\Tenancy\Tasks\ConciergeContextTask` makes the current tenant Concierge's current workspace and permission team, and `Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask` flushes Laravel Pennant's results when the workspace changes (except under Pennant's `array` store). `inWorkspace()` then also makes the workspace the current tenant through its `execute()`. With RLS on, Concierge binds `Tey\Concierge\Tenancy\RlsQueuedHandler` as the queue's job runner: a tenant-aware job, by Spatie's own rules (`TenantAware`, `tenant_aware_jobs` or `queues_are_tenant_aware_by_default`), runs in one transaction carrying its workspace id, and fails with `rls_workspace_required` before it starts when it has none. Any other job runs with no workspace, so protected tables show it nothing. A kit app keeps the kit's tasks and handler until it moves to these.
+
+#### Backups and Restores
+
+The runtime role can't take a full backup: `pg_dump` as that role sees only the rows of the workspace its transaction carries, which is none. Give backups their own login, used only by the backup connection or tool and never by the app:
+
+```sql
+create role app_backup login bypassrls password '…';
+grant pg_read_all_data to app_backup;
+```
+
+`BYPASSRLS` needs a superuser or, on PostgreSQL 16 and later, a login with `CREATEROLE` that has `BYPASSRLS` itself; a managed host's own snapshots don't need this role. Keep the backup login out of the app's `.env`. To restore onto a new server:
+
+1. Restore as the owner, without the old server's owners and grants: `pg_restore --no-owner --no-acl --role=app_owner -d app backup.dump`.
+2. Make the runtime role again, which also grants it the restored tables: `php artisan concierge:rls:role app_runtime --database=owner`.
+3. Run `php artisan concierge:rls:check --require`.
+4. Check a real workspace page as a member, not only `/up`: a role or grant left out shows up as empty pages, not as an error.
+5. Restore the file storage (the bucket behind `media`) under the same keys, so stored paths still resolve.
+
+### Audit Trail
+
+With `spatie/laravel-activitylog` installed and its table migrated, Concierge writes its events (invitations, roles, memberships, ownership, support access and sessions, and the app-wide user events) and every sign-in and sign-out to the `concierge` log. Each activity's description and event are the event's name in snake case, such as `membership_removed` or `signed_in`, its properties are the event's fields, and its causer is the actor (the operator, else the user). A workspace's event is written inside that workspace with its `workspace_id` when `activity_log` is stamped; a sign-in or sign-out has the user as its subject and stays shared. Read it with `Activity::inLog('concierge')`. Set `audit.enabled` to `false` to stop it.
 
 ### Account Security
 
 `concierge.two-factor` sends a signed-in user without confirmed two-factor (Fortify's `two_factor_confirmed_at`) to your setup page when `two_factor.required` is on; set `two_factor.setup_route` to that page's route name. The setup page, anything below its path and the routes in `two_factor.allow` still pass, and JSON requests get a 403. `concierge.fresh` guards a sensitive route: it passes when `RecentAuthentication` counts the user as recently confirmed, and otherwise sends them to `fresh_check_route` (default `password.confirm`) and back, with a 423 for JSON. A password confirmation counts, and so does a two-factor code your own confirm route accepts and records with `Concierge::confirmedTwoFactor($user)`, for `recent_authentication_seconds` (default Laravel's `auth.password_timeout`). Both middleware fail closed when their route is missing.
+
+#### Account Deletion
+
+Concierge refuses to delete the account of an owner no one else could replace: app-wide, the last active owner; with workspaces, the owner of any workspace (each has exactly one), who transfers ownership or deletes the workspace first. Deleting the user model is refused with a `ValidationException` on `password`, the field a starter kit's delete-account form shows errors on. Call `Concierge::assertCanDeleteAccount($user)` at the start of your delete-account action, before it confirms the password or deletes anything else, to refuse with the same message.
 
 #### Signed-in Devices
 

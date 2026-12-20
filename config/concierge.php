@@ -222,7 +222,23 @@ return [
             'policy' => 'workspace_isolation',
             // Workspace tables the guard should not report as unprotected.
             'except' => [],
+            // Tables whose rows the app does not stamp with a workspace itself. Concierge's migration stamps the ones
+            // that exist (Rls::stamp()), and the guard fails while one exists without a workspace_id column. Rows
+            // whose type column holds a shared type stay shared; by default those are the user model's rows and
+            // rows with no type at all.
+            'tenant_tables' => [
+                'media' => ['type_column' => 'model_type'],
+                'activity_log' => ['type_column' => 'subject_type'],
+            ],
         ],
+    ],
+
+    /*
+     * The audit trail: with spatie/laravel-activitylog installed, Concierge's
+     * events and every sign-in and sign-out are written to the `concierge` log.
+     */
+    'audit' => [
+        'enabled' => true,
     ],
 
     /*
