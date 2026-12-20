@@ -2,6 +2,22 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.16.1\] - 2026-12-20
+
+### Fixed
+
+- **`concierge:rls:check` no longer reports Concierge's own tables** (#192). These are `memberships`, `membership_scopes`, `ownerships`, `invitations`, `owner_invitations`, `support_grants` and `support_sessions`, under their configured names. Spatie's role tables are left out too when its team key is the RLS column. Concierge reads these before a workspace is set, or with none, so they can't be protected. A fresh install with `tenancy.rls.except` empty now passes once the app's own workspace tables are protected.
+- **Route-model binding runs inside `concierge.workspace`** (#193). Before, Laravel bound route models before the group ran, so a record on a protected table 404ed for its own workspace. Concierge now puts the current workspace, membership and RLS middleware ahead of `SubstituteBindings`.
+- **`Rls::protect()` and `unprotect()` do nothing when the migration runs on another driver** (#193), such as an app's SQLite tests. They no longer open the PostgreSQL admin connection there.
+
+### Upgrade
+
+You can drop these workarounds:
+
+- Concierge's tables from `tenancy.rls.except`;
+- the `prependToPriorityList(SubstituteBindings::class, …)` lines in `bootstrap/app.php`;
+- any `DB::getDriverName() === 'pgsql'` guard around `Rls::protect()`.
+
 ## \[0.16.0\] - 2026-12-19
 
 ### Added
