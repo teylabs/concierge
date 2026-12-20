@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -13,6 +14,14 @@ use Workbench\App\Models\Workspace;
 // so the app side connects as a runtime role made by Rls::grantRuntimeRole().
 const RLS_ROLE = 'concierge_rls_probe';
 const RLS_TABLE = 'rls_probe_notes';
+
+/** A workspace record on the protected probe table, read as the runtime role. */
+class RlsProbeNote extends Model
+{
+    protected $table = RLS_TABLE;
+
+    protected $connection = 'runtime';
+}
 
 beforeEach(function () {
     if (! TestCase::usesPostgres()) {
@@ -219,4 +228,19 @@ it('leaves out Concierge\'s and Spatie\'s tables under their configured names, n
         $admin->statement('drop table acme_invitations');
         $admin->statement('drop table acme_roles');
     }
+});
+
+it('binds a route model on a protected table inside concierge.workspace, so its own workspace finds it and another does not', function () {
+    Rls::protect(RLS_TABLE);
+    $owner = host_user('owner');
+    $acme = host_workspace('Acme', $owner);
+    $globex = host_workspace('Globex', host_user('globex-owner'));
+    $admin = DB::connection('pgsql');
+    $admin->table(RLS_TABLE)->delete();
+    $ours = $admin->table(RLS_TABLE)->insertGetId(['workspace_id' => $acme->id, 'body' => 'acme']);
+    $theirs = $admin->table(RLS_TABLE)->insertGetId(['workspace_id' => $globex->id, 'body' => 'globex']);
+    Route::middleware(['web', 'auth', 'concierge.workspace'])->get('/_notes/{note}', fn (RlsProbeNote $note) => $note->body);
+
+    $this->actingAs($owner)->get('/_notes/'.$ours)->assertOk()->assertSee('acme');
+    $this->get('/_notes/'.$theirs)->assertNotFound();
 });

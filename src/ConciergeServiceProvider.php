@@ -18,6 +18,7 @@ use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -343,6 +344,15 @@ class ConciergeServiceProvider extends PackageServiceProvider
         $router->middlewareGroup('concierge.workspace', [UseCurrentWorkspace::class, 'concierge.member', 'concierge.rls']);
         $router->aliasMiddleware('concierge.fresh', RequireFreshAuthentication::class);
         $router->aliasMiddleware('concierge.two-factor', RequireTwoFactor::class);
+        // Ahead of route-model binding, which Laravel otherwise runs first: a bound record on a protected table is looked up inside the
+        // workspace's RLS transaction, and a non-member is refused before any lookup.
+        $this->callAfterResolving(HttpKernel::class, function (HttpKernel $kernel): void {
+            if ($kernel instanceof Kernel) {
+                foreach ([UseCurrentWorkspace::class, RequireActiveMembership::class, WithinWorkspaceRls::class] as $middleware) {
+                    $kernel->addToMiddlewarePriorityBefore(SubstituteBindings::class, $middleware);
+                }
+            }
+        });
 
         if ($this->app->runningInConsole()) {
             $this->commands([RlsRoleCommand::class, RlsCheckCommand::class]);
