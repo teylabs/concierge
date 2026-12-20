@@ -18,10 +18,12 @@ class SecurityNoticeNotification extends Notification implements ShouldQueue
 {
     use Queueable;
 
-    /** The kinds of change, each with its subject. */
+    /** The kinds of change, each with its subject. The keys are the kit's SecurityNotice types, so an app moving from it keeps them. */
     public const KINDS = [
         'password_changed' => 'Your password was changed',
         'email_changed' => 'Your email address was changed',
+        'two_factor_confirmed' => 'Two-factor authentication was turned on',
+        // v0.19.0's name for two_factor_confirmed, still accepted.
         'two_factor_enabled' => 'Two-factor authentication was turned on',
         'two_factor_disabled' => 'Two-factor authentication was turned off',
         'recovery_codes_regenerated' => 'New two-factor recovery codes were made',
