@@ -13,7 +13,7 @@ use Tey\Concierge\Concierge;
 /**
  * The queue's job runner with RLS on. A tenant-aware job (spatie's `TenantAware`, `multitenancy.tenant_aware_jobs`, or every job not declared otherwise
  * when `queues_are_tenant_aware_by_default` is on) runs in one transaction carrying its workspace id (Rls::within): the tenant spatie restored from the
- * payload before the job started, else Concierge's current workspace. With neither it fails closed (`rls_workspace_required`) before its middleware or
+ * payload before the job started (with no Spatie tenant model, Concierge's current workspace). With neither it fails closed (`rls_workspace_required`) before its middleware or
  * handle() runs. Any other job (`NotTenantAware`, `multitenancy.not_tenant_aware_jobs`, or undeclared with the default off) runs with no workspace id
  * set, so protected tables show it nothing and refuse its inserts. The rule is spatie's own, so the two never disagree. Concierge binds it as the
  * queue's CallQueuedHandler when RLS is on and spatie/laravel-multitenancy is installed.
@@ -30,8 +30,8 @@ class RlsQueuedHandler extends CallQueuedHandler
             return Rls::outside(fn (): mixed => parent::dispatchThroughMiddleware($job, $command));
         }
         $tenant = config('multitenancy.tenant_model');
-        $workspace = (is_string($tenant) && is_a($tenant, IsTenant::class, true) ? $tenant::current() : null)
-            ?? app(Concierge::class)->context()->current()
+        // With a Spatie tenant model, its current tenant is the only source: a context left over from the caller must not stand in for it.
+        $workspace = (is_string($tenant) && is_a($tenant, IsTenant::class, true) ? $tenant::current() : app(Concierge::class)->context()->current())
             ?? throw new RuntimeException('rls_workspace_required: '.(is_object($command) ? $command::class : get_debug_type($command)).' ran with no current workspace');
 
         return Rls::within((int) $workspace->getKey(), fn (): mixed => parent::dispatchThroughMiddleware($job, $command));

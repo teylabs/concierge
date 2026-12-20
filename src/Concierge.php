@@ -50,6 +50,7 @@ use Tey\Concierge\Support\UserDeletionGuard;
 use Tey\Concierge\Support\UserSessions;
 use Tey\Concierge\Support\WorkspaceMember;
 use Tey\Concierge\Tenancy\Rls;
+use Tey\Concierge\Tenancy\Tasks\ConciergeContextTask;
 
 class Concierge
 {
@@ -114,7 +115,19 @@ class Concierge
         // The call site, for the warning below: this method's own frame holds where it was called from, unless that was the facade.
         $caller = array_values(array_filter(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 3), fn (array $frame): bool => ! str_ends_with($frame['file'] ?? '', 'Facades'.DIRECTORY_SEPARATOR.'Facade.php')))[0] ?? [];
         $site = ($caller['file'] ?? '?').':'.($caller['line'] ?? '?');
-        $run = fn (): mixed => $this->context()->run($workspace, fn (): mixed => Rls::within((int) $workspace->getKey(), fn (): mixed => $this->dispatchReturned($callback(), $site)));
+        $inside = fn (): mixed => Rls::within((int) $workspace->getKey(), fn (): mixed => $this->dispatchReturned($callback(), $site));
+        $run = function () use ($workspace, $inside): mixed {
+            // Entered once: when a switch task (Tenancy\Tasks\ConciergeContextTask) already made the tenant the context, a second entry would
+            // outlive Spatie forgetting the tenant (a job that isn't tenant-aware, run synchronously inside), leaving the workspace current.
+            $tasks = (array) config('multitenancy.switch_tenant_tasks', []);
+            $entered = in_array(ConciergeContextTask::class, $tasks, true) || array_key_exists(ConciergeContextTask::class, $tasks);
+            $current = $this->context()->current();
+            if ($entered && $current instanceof Model && $workspace instanceof Model && $current->is($workspace) && $workspace instanceof IsTenant && $workspace->isCurrent()) {
+                return $inside();
+            }
+
+            return $this->context()->run($workspace, $inside);
+        };
 
         return $workspace instanceof IsTenant ? $workspace->execute($run) : $run();
     }
