@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tey\Concierge\Concierge;
@@ -23,6 +24,7 @@ use Tey\Concierge\Devices\SignedInDevices;
 use Tey\Concierge\Exceptions\UnsupportedConfiguration;
 use Tey\Concierge\Http\Middleware\TrackSignedInDevice;
 use Tey\Concierge\Models\SignedInDevice;
+use Tey\Concierge\Notifications\SecurityNoticeNotification;
 use Workbench\App\Models\User;
 
 require_once __DIR__.'/../Support/Devices.php';
@@ -253,6 +255,20 @@ it('signs another device out on each session driver', function (string $driver) 
         ->and(device_signed_in($b))->toBeFalse()
         ->and(device_signed_in($a))->toBeTrue();
 })->with(['file', 'database', 'memcached']);
+
+it('tells the person when one of their devices is signed out, with security mail on', function () {
+    config()->set('concierge.notifications.security', true);
+    $owner = host_user('owner');
+    $a = new DeviceBrowser;
+    $b = new DeviceBrowser(DEVICE_IPHONE, '198.51.100.7');
+    device_sign_in($a, $owner);
+    $bId = device_sign_in($b, $owner);
+    Notification::fake();
+
+    expect(device_sign_out($a, (int) device_row($bId)->id))->toBe('signed_out');
+
+    Notification::assertSentTo($owner, SecurityNoticeNotification::class, fn (SecurityNoticeNotification $n) => $n->kind === 'device_signed_out');
+});
 
 it('signs a cookie session out by its mark, and at its next touch when the mark could not be written', function () {
     Exceptions::fake();
