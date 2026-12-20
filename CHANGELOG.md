@@ -2,6 +2,24 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.20.0\] - 2026-12-20
+
+Four of Concierge's tables take names that say what they hold, so an app's own `memberships` or `invitations` never collides with them (#202):
+
+- `memberships` → `workspace_memberships`
+- `ownerships` → `workspace_ownerships`
+- `invitations` → `member_invitations`
+- `account_statuses` → `user_statuses`
+
+Every other table keeps its name, including `membership_scopes`, `owner_invitations`, `support_grants`, `support_sessions` and every third-party table.
+
+### Upgrade
+
+- Run `php artisan migrate`. If you publish Concierge's migrations, publish again to get `update_tables_to_descriptive_names`.
+- The migration renames a table only when it has Concierge's columns, keeping rows, keys and foreign keys. An app's own table under an old name is left alone.
+- It refuses, renaming nothing, when one of the new names is already taken. Rename or drop that table, then migrate again.
+- Update raw queries, `DB::table()` calls, validation rules such as `exists:invitations,...`, and RLS exception lists that name the old tables. Code that goes through Concierge's models needs no change.
+
 ## \[0.19.5\] - 2026-12-20
 
 - `Concierge::inWorkspace()` enters a Spatie tenant's workspace only once when `Tenancy\Tasks\ConciergeContextTask` is a switch task. Before, a job that isn't tenant-aware, run synchronously inside, still saw the workspace and permission team. It now sees neither, and both come back once it ends.
