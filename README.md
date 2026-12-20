@@ -353,7 +353,7 @@ Membership mail tells the person a change is about, unless they made it themselv
 
 Security mail tells a person of every change to how they sign in, whoever made it, with when and from where (browser, system and the network's /24 or /48): a new password (`password_changed`, however it was set), a new email address (`email_changed`, sent to the old address), two-factor turned on (when confirmed, if Fortify asks for confirmation) or off, new recovery codes, a passkey added or removed (laravel/passkeys), and devices signed out through `signOutDevice()` or `signOutOtherDevices()`. It is one `SecurityNoticeNotification` with a `kind`, in the locked `security` group: it always goes by mail.
 
-`Concierge::mailSenderUsing(fn (Workspace $workspace) => new MailIdentity(...))` sends a workspace's mail as that workspace (sender, reply-to, sign-off); invitations use it too unless `invitationSenderUsing()` says otherwise. `Concierge::notificationChannelsUsing(fn (object $notifiable, Notification $notification) => [...])` lets your notification preferences pick the channels from `notificationCategory()`; without it, mail.
+`Concierge::mailSenderUsing(fn (Workspace $workspace) => new MailIdentity(...))` sends a workspace's mail as that workspace (sender, reply-to, sign-off); each workspace mail also passes `$workspaceName` to its mail view, so a published layout can show it in the header in place of `config('app.name')`; invitations use it too unless `invitationSenderUsing()` says otherwise. `Concierge::notificationChannelsUsing(fn (object $notifiable, Notification $notification) => [...])` lets your notification preferences pick the channels from `notificationCategory()`; without it, mail.
 
 ### Account Security
 

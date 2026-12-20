@@ -44,7 +44,8 @@ abstract class MembershipNotification extends Notification implements ShouldQueu
 
     public function toMail(object $notifiable): MailMessage
     {
-        $mail = (new MailMessage)->subject($this->subject());
+        // The workspace's name, for a mail layout's header (`$workspaceName`), which otherwise shows the app's name.
+        $mail = (new MailMessage)->markdown('notifications::email', ['workspaceName' => $this->workspaceName])->subject($this->subject());
         foreach ($this->lines() as $line) {
             $mail->line($line);
         }
