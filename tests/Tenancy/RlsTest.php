@@ -187,3 +187,15 @@ it('sets up the runtime role from an owner that is not a superuser, as on a mana
         $admin->statement('drop role concierge_rls_owner');
     }
 });
+
+it('is ready on a fresh workspace install with nothing excepted: Concierge\'s and Spatie\'s own tables are never reported', function () {
+    config()->set('concierge.tenancy.rls.except', []);
+    expect(Rls::unprotected('runtime'))->toEqualCanonicalizing(['documents', RLS_TABLE]);
+
+    // Only the app's own workspace tables need protecting.
+    Rls::protect(RLS_TABLE);
+    Rls::protect('documents');
+
+    $this->artisan('concierge:rls:check', ['--require' => true, '--json' => true])
+        ->expectsOutputToContain('"outcome": "ready"')->assertSuccessful();
+});

@@ -7,6 +7,9 @@ use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
+use Tey\Concierge\Models\SupportGrant;
+use Tey\Concierge\Models\SupportSession;
+use Tey\Concierge\Support\ConciergeModels;
 use Throwable;
 
 /**
@@ -166,9 +169,29 @@ final class Rls
               and not (c.relrowsecurity and c.relforcerowsecurity and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = any(?::text[])))
             order by c.relname
             SQL, [$column, '{'.implode(',', array_unique([self::policy(), ...self::KNOWN_POLICIES])).'}']);
-        $except = (array) config('concierge.tenancy.rls.except', []);
+        $except = [...(array) config('concierge.tenancy.rls.except', []), ...self::platformTables($column)];
 
         return array_values(array_filter(array_map(fn (object $row): string => (string) $row->name, $rows), fn (string $name): bool => ! in_array($name, $except, true)));
+    }
+
+    /**
+     * Concierge's own tables, and Spatie's when its team key is the RLS column. They carry a workspace_id but are read before concierge.rls
+     * sets one (resolving the current workspace, checking membership and roles) or with no workspace at all (an invitation opened by its
+     * token, a global role), so they are never protected and never reported. Names come from the configured models, so a renamed table counts.
+     *
+     * @return list<string>
+     */
+    private static function platformTables(string $column): array
+    {
+        $models = [ConciergeModels::membership(), ConciergeModels::membershipScope(), ConciergeModels::ownership(), ConciergeModels::invitation(), ConciergeModels::tenantInvitation(), SupportGrant::class, SupportSession::class];
+        $tables = array_map(fn (string $model): string => (new $model)->getTable(), $models);
+        if (config('permission.column_names.team_foreign_key') === $column) {
+            foreach (['roles', 'model_has_roles', 'model_has_permissions'] as $key) {
+                $tables[] = (string) config('permission.table_names.'.$key, $key);
+            }
+        }
+
+        return $tables;
     }
 
     /**
