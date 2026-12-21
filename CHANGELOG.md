@@ -2,6 +2,15 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.20.2\] - 2026-12-21
+
+Security mail fixes from Hubvertical rehearsal run 5 (#204):
+
+- The notice no longer reads "turned on on Mon, …". It says what changed in one line ("Two-factor authentication was turned on.") and when in the next ("When: Mon, Dec 21, 2026 9:00 AM EST.").
+- The time is shown in the person's own `timezone` attribute when PHP knows the zone (aliases included), else in their current workspace's (the `timezone` from `Concierge::mailSenderUsing()`, for the workspace in context or the one the session last worked in), else in `app.timezone`, always with the zone's abbreviation. A user model with no `timezone` attribute is fine, even with strict models.
+
+No upgrade steps. Tests that match the old first line of security mail should expect the two lines above.
+
 ## \[0.20.1\] - 2026-12-21
 
 Fixes from Hubvertical rehearsal run 4 (#203):
