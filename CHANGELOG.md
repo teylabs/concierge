@@ -2,6 +2,10 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.20.3\] - 2026-12-21
+
+`concierge.two-factor` now flashes `RequireTwoFactor::REASON` (`concierge.two_factor_required`, true) when it sends someone to the two-factor setup page, so the page can say why they were sent there (#205). No upgrade steps.
+
 ## \[0.20.2\] - 2026-12-21
 
 Security mail fixes from Hubvertical rehearsal run 5 (#204):
