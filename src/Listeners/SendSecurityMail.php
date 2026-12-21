@@ -3,15 +3,22 @@
 namespace Tey\Concierge\Listeners;
 
 use Carbon\CarbonImmutable;
+use DateTimeZone;
+use Exception;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Fortify\Features;
+use Tey\Concierge\Concierge;
+use Tey\Concierge\Contracts\Workspace;
 use Tey\Concierge\Devices\SignedInDevices;
+use Tey\Concierge\Enums\Mode;
 use Tey\Concierge\Notifications\SecurityNoticeNotification;
 use Tey\Concierge\Notifications\SetPasswordNotification;
+use Tey\Concierge\Support\ConciergeModels;
+use Tey\Concierge\Support\CurrentWorkspace;
 
 /**
  * Security mail (notifications.security, off by default so an upgrading app sends nothing new): a person hears of every change to how they
@@ -63,7 +70,7 @@ final class SendSecurityMail
         }
         $old = $user->getOriginal('email');
         if ($user->wasChanged('email') && is_string($old) && $old !== '') {
-            Notification::route('mail', $old)->notify(self::notice('email_changed', (string) $user->getAttribute('email')));
+            Notification::route('mail', $old)->notify(self::notice('email_changed', $user, (string) $user->getAttribute('email')));
         }
     }
 
@@ -71,7 +78,7 @@ final class SendSecurityMail
     public static function send(mixed $user, string $kind): void
     {
         if (self::enabled() && $user instanceof Model && method_exists($user, 'notify')) {
-            $user->notify(self::notice($kind));
+            $user->notify(self::notice($kind, $user));
         }
     }
 
@@ -81,12 +88,37 @@ final class SendSecurityMail
     }
 
     /** When and from where: now, and this request's browser and network (neither from the command line or a queued job). */
-    private static function notice(string $kind, ?string $newEmail = null): SecurityNoticeNotification
+    private static function notice(string $kind, ?Model $user, ?string $newEmail = null): SecurityNoticeNotification
     {
         $request = request();
         [$browser, $platform] = SignedInDevices::agentParts($request->userAgent());
         $device = $browser === null && $platform === null ? null : ($browser ?? 'Browser').($platform === null ? '' : ' on '.$platform);
 
-        return new SecurityNoticeNotification($kind, CarbonImmutable::now(), $device, SignedInDevices::ipPrefix($request->ip()), $newEmail);
+        return new SecurityNoticeNotification($kind, CarbonImmutable::now(), $device, SignedInDevices::ipPrefix($request->ip()), $newEmail, self::timezone($user));
+    }
+
+    /** The person's own time zone (a valid `timezone` attribute), else their current workspace's (the one in context or the session's, through Concierge::mailSenderUsing()), else null for app.timezone. */
+    private static function timezone(?Model $user): ?string
+    {
+        // Read only when the model has it (a column, an accessor or a cast), so strict models without one don't throw.
+        $own = $user !== null && (array_key_exists('timezone', $user->getAttributes()) || $user->hasGetMutator('timezone') || $user->hasAttributeMutator('timezone'))
+            ? $user->getAttribute('timezone') : null;
+        if (is_string($own) && $own !== '') {
+            try {
+                return (new DateTimeZone($own))->getName();
+            } catch (Exception) {
+                // Not a zone PHP knows: fall back.
+            }
+        }
+        $concierge = app(Concierge::class);
+        // The workspace in context, else the one the session last worked in (account pages run outside any workspace route).
+        $workspace = $concierge->context()->current();
+        if ($workspace === null && Mode::configured() === Mode::Workspaces && app()->bound('session.store')) {
+            $id = app(CurrentWorkspace::class)->id();
+            $found = $id === null ? null : ConciergeModels::workspace()::query()->find($id);
+            $workspace = $found instanceof Workspace ? $found : null;
+        }
+
+        return $workspace === null ? null : $concierge->mailSender($workspace)?->timezone;
     }
 }

@@ -12,7 +12,8 @@ use Tey\Concierge\Concierge;
 /**
  * A change to how a person signs in (notifications.security), sent by SendSecurityMail: what changed, when, and from where (the browser and
  * system, and the IP's /24 or /48). The `security` category is locked: whatever channels the app's preferences pick, mail is always one, so
- * the notice can't be turned off per person. A changed email address is told at the old address.
+ * the notice can't be turned off per person. A changed email address is told at the old address. The time is shown in `$timezone` (chosen by
+ * SendSecurityMail: the person's, else their current workspace's, else app.timezone), always with its zone.
  */
 class SecurityNoticeNotification extends Notification implements ShouldQueue
 {
@@ -39,6 +40,7 @@ class SecurityNoticeNotification extends Notification implements ShouldQueue
         public ?string $device = null,
         public ?string $ipPrefix = null,
         public ?string $newEmail = null,
+        public ?string $timezone = null,
     ) {
         $this->afterCommit();
     }
@@ -79,7 +81,8 @@ class SecurityNoticeNotification extends Notification implements ShouldQueue
     /** @return list<string> */
     private function lines(): array
     {
-        $lines = [__(self::KINDS[$this->kind]).' '.__('on :date.', ['date' => $this->at->setTimezone((string) config('app.timezone', 'UTC'))->format('D, M j, Y g:i A T')])];
+        $at = $this->at->setTimezone($this->timezone ?? (string) config('app.timezone', 'UTC'));
+        $lines = [__(self::KINDS[$this->kind]).'.', __('When: :date.', ['date' => $at->format('D, M j, Y g:i A T')])];
         if ($this->newEmail !== null) {
             $lines[] = __('The new address is :email.', ['email' => $this->newEmail]);
         }
