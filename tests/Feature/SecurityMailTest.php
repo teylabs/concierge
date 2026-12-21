@@ -1,6 +1,7 @@
 <?php
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Notification;
@@ -125,4 +126,16 @@ it('shows the time once, in the person\'s own time zone when they have one, else
     $this->alice->setAttribute('timezone', 'America/Regina');
     SendSecurityMail::send($this->alice, 'two_factor_confirmed');
     expect($when()[1])->toBe('When: Mon, Dec 21, 2026 8:00 AM CST.');
+});
+
+it('falls back past a user model with no timezone attribute, even with strict models', function () {
+    Model::preventAccessingMissingAttributes();
+    try {
+        $alice = $this->alice->fresh();
+        $alice->forceFill(['password' => 'new-secret'])->save();
+
+        expect(security_kinds($alice))->toBe(['password_changed']);
+    } finally {
+        Model::preventAccessingMissingAttributes(false);
+    }
 });

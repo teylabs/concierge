@@ -98,7 +98,9 @@ final class SendSecurityMail
     /** The person's own time zone (a valid `timezone` attribute), else their current workspace's (the one in context or the session's, through Concierge::mailSenderUsing()), else null for app.timezone. */
     private static function timezone(?Model $user): ?string
     {
-        $own = $user?->getAttribute('timezone');
+        // Read only when the model has it (a column, an accessor or a cast), so strict models without one don't throw.
+        $own = $user !== null && (array_key_exists('timezone', $user->getAttributes()) || $user->hasGetMutator('timezone') || $user->hasAttributeMutator('timezone'))
+            ? $user->getAttribute('timezone') : null;
         if (is_string($own) && in_array($own, timezone_identifiers_list(), true)) {
             return $own;
         }
