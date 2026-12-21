@@ -86,13 +86,17 @@ final class SendMembershipMail
         if ($event->outcome !== AcceptanceOutcome::Joined->value || ! $inviter instanceof Model || ! method_exists($inviter, 'notify') || ! $member instanceof Member || $inviter->is($member)) {
             return;
         }
-        $inviter->notify(new InvitationAcceptedNotification($name, $member->conciergeDisplayName(), $member->conciergeEmail(), $sender));
+        $notification = new InvitationAcceptedNotification($name, $member->conciergeDisplayName(), $member->conciergeEmail(), $sender);
+        $notification->workspaceId = $event->workspaceId;
+        $inviter->notify($notification);
     }
 
     /** Sends to the membership's person, unless they made the change themselves. */
     private function notify(int $membershipId, ?int $actorId, MembershipNotification $notification): void
     {
-        $user = $this->membership($membershipId)?->user;
+        $membership = $this->membership($membershipId);
+        $user = $membership?->user;
+        $notification->workspaceId = $membership?->workspace_id;
         if ($user instanceof Model && method_exists($user, 'notify') && $user->getKey() !== $actorId) {
             $user->notify($notification);
         }

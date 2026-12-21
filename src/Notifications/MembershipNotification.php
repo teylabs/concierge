@@ -18,6 +18,9 @@ abstract class MembershipNotification extends Notification implements ShouldQueu
 {
     use Queueable;
 
+    /** The workspace's key, for a mail layout that prints that workspace's details (`$workspaceId`), such as its mailing address. */
+    public int|string|null $workspaceId = null;
+
     public function __construct(
         public string $workspaceName,
         public ?MailIdentity $sender = null,
@@ -44,8 +47,8 @@ abstract class MembershipNotification extends Notification implements ShouldQueu
 
     public function toMail(object $notifiable): MailMessage
     {
-        // The workspace's name, for a mail layout's header (`$workspaceName`), which otherwise shows the app's name.
-        $mail = (new MailMessage)->markdown('notifications::email', ['workspaceName' => $this->workspaceName])->subject($this->subject());
+        // The workspace's name and key, for a mail layout's header and footer (`$workspaceName`, `$workspaceId`), which otherwise show the app's.
+        $mail = (new MailMessage)->markdown('notifications::email', ['workspaceName' => $this->workspaceName, 'workspaceId' => $this->workspaceId])->subject($this->subject());
         foreach ($this->lines() as $line) {
             $mail->line($line);
         }
@@ -62,9 +65,9 @@ abstract class MembershipNotification extends Notification implements ShouldQueu
         return $mail;
     }
 
-    /** @return array{category: string, workspace: string, subject: string, lines: list<string>} */
+    /** @return array{category: string, workspace: string, workspaceId: int|string|null, subject: string, lines: list<string>} */
     public function toArray(object $notifiable): array
     {
-        return ['category' => $this->notificationCategory(), 'workspace' => $this->workspaceName, 'subject' => $this->subject(), 'lines' => $this->lines()];
+        return ['category' => $this->notificationCategory(), 'workspace' => $this->workspaceName, 'workspaceId' => $this->workspaceId, 'subject' => $this->subject(), 'lines' => $this->lines()];
     }
 }

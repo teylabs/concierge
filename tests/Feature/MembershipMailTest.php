@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Events\Dispatcher;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Tey\Concierge\Actions\ChangeMemberRoles;
@@ -12,6 +13,7 @@ use Tey\Concierge\Actions\SuspendMembership;
 use Tey\Concierge\Actions\TransferOwnership;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Events\MembershipRemoved;
+use Tey\Concierge\Jobs\DeliverInvitation;
 use Tey\Concierge\Listeners\SendMembershipMail;
 use Tey\Concierge\Notifications\InvitationAcceptedNotification;
 use Tey\Concierge\Notifications\InvitationNotification;
@@ -111,7 +113,20 @@ it('gives the mail layout the workspace\'s name for its header, and still render
     $mail = (new MembershipRemovedNotification('Acme'))->toMail($this->alice);
     $invitation = (new InvitationNotification('Acme', 'https://example.test/i', now()))->toMail($this->alice);
 
-    expect($mail->viewData)->toBe(['workspaceName' => 'Acme'])
-        ->and($invitation->viewData)->toBe(['workspaceName' => 'Acme'])
+    expect($mail->viewData)->toBe(['workspaceName' => 'Acme', 'workspaceId' => null])
+        ->and($invitation->viewData)->toBe(['workspaceName' => 'Acme', 'workspaceId' => null])
         ->and((string) $mail->render())->toContain('You no longer have access to Acme.');
+});
+
+it('gives the mail layout the workspace itself, so two workspaces with one name stay apart', function () {
+    $twin = host_workspace('Acme', host_user('twin-owner'));
+    RemoveMembership::run($this->owner, $this->membership);
+    $issued = InviteMember::run($this->owner, $this->acme, 'carol@example.test', new GrantSet(['presenter']));
+    app(Concierge::class)->invitationUrlUsing(fn ($invitation, string $token) => 'https://example.test/i/'.$token);
+    (new DeliverInvitation($issued->invitation->id, $issued->invitation->generation, $issued->token))->handle(app(Concierge::class));
+
+    Notification::assertSentTo($this->alice, MembershipRemovedNotification::class, fn (MembershipRemovedNotification $n) => $n->toMail($this->alice)->viewData['workspaceId'] === $this->acme->id
+        && $n->toArray($this->alice)['workspaceId'] === $this->acme->id);
+    Notification::assertSentOnDemand(InvitationNotification::class, fn (InvitationNotification $n) => $n->toMail(new AnonymousNotifiable)->viewData['workspaceId'] === $this->acme->id);
+    expect($twin->id)->not->toBe($this->acme->id);
 });

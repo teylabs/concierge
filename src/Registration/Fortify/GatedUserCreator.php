@@ -6,8 +6,11 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
 use Laravel\Fortify\Fortify;
+use Tey\Concierge\Concierge;
+use Tey\Concierge\Models\Invitation;
 use Tey\Concierge\Registration\Registration;
 use Tey\Concierge\Rules\MayRegister;
+use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\InvitationRules;
 use Tey\Concierge\Support\VerifiedEmail;
 
@@ -17,7 +20,10 @@ use Tey\Concierge\Support\VerifiedEmail;
  * account, without the app editing its own action. A refusal is a validation
  * error on the email field, like any other. In closed mode the request is a
  * 404, the same as the register page. The token remembered from the register
- * link is cleared once the account exists.
+ * link is cleared once the account exists. Someone who registered through a
+ * member invitation is sent back to it afterwards (the session's intended URL,
+ * which Fortify's register response follows), so a detour such as two-factor
+ * setup can't leave them outside the workspace.
  */
 class GatedUserCreator implements CreatesNewUsers
 {
@@ -48,6 +54,13 @@ class GatedUserCreator implements CreatesNewUsers
         // Registered → SendEmailVerificationNotification (fired after this returns) sends nothing.
         if ($invited && hash_equals(InvitationRules::normalizeEmail((string) ($input[Fortify::email()] ?? '')), InvitationRules::normalizeEmail((string) ($user->{Fortify::email()} ?? '')))) {
             VerifiedEmail::mark($user);
+        }
+        if ($invited && request()->hasSession()) {
+            $invitation = ConciergeModels::invitation()::query()->where('token_hash', Invitation::hashToken((string) $token))->first();
+            $url = $invitation instanceof Invitation ? app(Concierge::class)->invitationUrl($invitation, (string) $token) : null;
+            if ($url !== null) {
+                request()->session()->put('url.intended', $url);
+            }
         }
 
         Registration::forget();

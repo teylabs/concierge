@@ -37,21 +37,39 @@ it('writes Concierge\'s events to the concierge log, by their actor and inside t
     }
 });
 
-it('writes every sign-in and sign-out with the person as its subject, shared by no workspace', function () {
+it('writes every sign-in and sign-out with the person as its subject to an unstamped table, and none to a stamped one', function () {
     $alice = host_user('alice');
 
     event(new Login('web', $alice, false));
     event(new Logout('web', $alice));
+
+    // A stamped table shows a row with no workspace to every workspace, so one workspace would see when another's members sign in.
+    if (TestCase::usesPostgres()) {
+        expect(DB::table('activity_log')->count())->toBe(0);
+
+        return;
+    }
 
     $activities = Activity::query()->inLog(RecordActivity::LOG)->orderBy('id')->get();
     expect($activities->pluck('description')->all())->toBe(['signed_in', 'signed_out'])
         ->and($activities->pluck('subject_id')->all())->toBe([$alice->id, $alice->id])
         ->and($activities->pluck('causer_id')->all())->toBe([$alice->id, $alice->id])
         ->and($activities->first()->properties['guard'])->toBe('web');
+});
 
-    if (TestCase::usesPostgres()) {
-        expect(DB::table('activity_log')->pluck('workspace_id')->all())->toBe([null, null]);
-    }
+it('records a member deleting their own account, with no causer once they are gone', function () {
+    $owner = host_user('owner');
+    $workspace = host_workspace('Acme', $owner);
+    $alice = host_user('alice');
+    join_as($workspace, $owner, $alice, ['admin']);
+    $aliceId = $alice->id;
+
+    DB::transaction(fn () => $alice->delete());
+
+    $left = Activity::query()->inLog(RecordActivity::LOG)->orderByDesc('id')->first();
+    expect($left->causer_id)->toBeNull()
+        ->and($left->properties->toArray())->toMatchArray(['workspaceId' => $workspace->id])
+        ->and(collect($left->properties->toArray())->contains($aliceId))->toBeTrue();
 });
 
 it('writes nothing with concierge.audit.enabled off', function () {

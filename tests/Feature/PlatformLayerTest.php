@@ -102,6 +102,14 @@ it('sends a user without two-factor to set it up, and lets setup itself through'
     $this->get('/_home')->assertOk();
 });
 
+it('keeps the page it turned away for setup to return to', function () {
+    config()->set('concierge.two_factor', ['required' => true, 'setup_route' => 'security', 'allow' => []]);
+
+    $this->actingAs($this->alice)->get('/_home?tab=invitations')->assertRedirect('/security');
+
+    expect(session('url.intended'))->toBe(url('/_home?tab=invitations'));
+});
+
 it('lets only the root itself through when the setup page is the root', function () {
     Route::middleware(['web', 'auth', 'concierge.two-factor'])->get('/', fn () => 'root')->name('root');
     config()->set('concierge.two_factor', ['required' => true, 'setup_route' => 'root', 'allow' => []]);

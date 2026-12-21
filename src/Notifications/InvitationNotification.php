@@ -15,6 +15,8 @@ class InvitationNotification extends Notification
         public CarbonInterface $expiresAt,
         public ?string $message = null,
         public ?MailIdentity $sender = null,
+        /** The workspace's key (null for an app-wide invitation), for a mail layout that prints that workspace's details. */
+        public int|string|null $workspaceId = null,
     ) {}
 
     /** @return list<string> */
@@ -25,8 +27,8 @@ class InvitationNotification extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        // The workspace's name, for a mail layout's header (`$workspaceName`), which otherwise shows the app's name.
-        $mail = (new MailMessage)->markdown('notifications::email', ['workspaceName' => $this->workspaceName])
+        // The workspace's name and key, for a mail layout's header and footer (`$workspaceName`, `$workspaceId`), which otherwise show the app's.
+        $mail = (new MailMessage)->markdown('notifications::email', ['workspaceName' => $this->workspaceName, 'workspaceId' => $this->workspaceId])
             ->subject(__('You have been invited to join :workspace', ['workspace' => $this->workspaceName]))
             ->line(__('You have been invited to join :workspace.', ['workspace' => $this->workspaceName]));
 

@@ -4,16 +4,20 @@ namespace Tey\Concierge\Listeners;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Notifications\Events\NotificationSent;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Fortify\Features;
 use Tey\Concierge\Devices\SignedInDevices;
 use Tey\Concierge\Notifications\SecurityNoticeNotification;
+use Tey\Concierge\Notifications\SetPasswordNotification;
 
 /**
  * Security mail (notifications.security, off by default so an upgrading app sends nothing new): a person hears of every change to how they
  * sign in, whoever made it. A changed password or email address is read from the user model, so every path counts (a settings page, a reset,
- * an import); a changed address is told at the old one. Two-factor turned on (when confirmed, if Fortify asks for confirmation) or off and new
+ * an import); a changed address is told at the old one. A first password set from a welcome link (SetPasswordNotification, sent by
+ * concierge:owners or the app) is not a change, so it sends nothing while that link is live. Two-factor turned on (when confirmed, if Fortify asks for confirmation) or off and new
  * recovery codes come from Fortify's events, passkeys from laravel/passkeys', and signed-out devices from Concierge::signOutDevice() and
  * signOutOtherDevices().
  */
@@ -44,11 +48,17 @@ final class SendSecurityMail
         foreach ($events as $event => $kind) {
             Event::listen($event, fn (object $event) => self::send($event->user, $kind));
         }
+        Event::listen(NotificationSent::class, function (NotificationSent $event): void {
+            if ($event->notification instanceof SetPasswordNotification && $event->notifiable instanceof Model) {
+                $broker = (string) config('auth.defaults.passwords');
+                Cache::put(self::firstPasswordKey($event->notifiable), true, now()->addMinutes((int) config('auth.passwords.'.$broker.'.expire', 60)));
+            }
+        });
     }
 
     public static function updated(Model $user): void
     {
-        if ($user->wasChanged('password')) {
+        if ($user->wasChanged('password') && ! Cache::pull(self::firstPasswordKey($user), false)) {
             self::send($user, 'password_changed');
         }
         $old = $user->getOriginal('email');
@@ -63,6 +73,11 @@ final class SendSecurityMail
         if (self::enabled() && $user instanceof Model && method_exists($user, 'notify')) {
             $user->notify(self::notice($kind));
         }
+    }
+
+    private static function firstPasswordKey(Model $user): string
+    {
+        return 'concierge.first_password.'.$user->getMorphClass().'.'.$user->getKey();
     }
 
     /** When and from where: now, and this request's browser and network (neither from the command line or a queued job). */
