@@ -24,7 +24,7 @@ return [
      * Only newly created users receive a password link; existing users are never
      * emailed or have their profile changed. Separate from platform_owners.
      */
-    'owners' => array_values(array_filter(array_map('trim', explode(',', env('CONCIERGE_OWNERS', ''))), fn (string $email) => $email !== '')),
+    'owners' => array_values(array_filter(array_map('trim', explode(',', is_string($owners = env('CONCIERGE_OWNERS')) ? $owners : '')), fn (string $email) => $email !== '')),
 
     'workspaces' => [
         /*
