@@ -6,11 +6,13 @@ on:
     paths:
       - '**.php'
       - 'phpstan.neon.dist'
+      - 'phpstan-config.neon.dist'
       - '.github/workflows/phpstan.yml'
   pull_request:
     paths:
       - '**.php'
       - 'phpstan.neon.dist'
+      - 'phpstan-config.neon.dist'
       - '.github/workflows/phpstan.yml'
 
 concurrency:
@@ -36,3 +38,6 @@ jobs:
 
       - name: Run PHPStan
         run: ./vendor/bin/phpstan --error-format=github
+
+      - name: Run PHPStan on the published config at max level
+        run: ./vendor/bin/phpstan analyse -c phpstan-config.neon.dist --error-format=github
