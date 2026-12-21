@@ -38,6 +38,24 @@ it('reads owner emails from the environment, trimming whitespace and dropping bl
     }
 });
 
+it('reads no owners when CONCIERGE_OWNERS is not a string', function (string $value) {
+    $env = Env::getRepository();
+    $before = $env->get('CONCIERGE_OWNERS');
+    $env->clear('CONCIERGE_OWNERS');
+    $env->set('CONCIERGE_OWNERS', $value);
+
+    try {
+        $config = require __DIR__.'/../config/concierge.php';
+
+        expect($config['owners'])->toBe([]);
+    } finally {
+        $env->clear('CONCIERGE_OWNERS');
+        if ($before !== null) {
+            $env->set('CONCIERGE_OWNERS', $before);
+        }
+    }
+})->with(['true', 'false', 'null', '(null)']);
+
 it('publishes only the config file and the package migrations', function () {
     // Providers keep what they publish in a static list, so another test that registered concierge with more features on must not leak in.
     (fn () => static::$publishes = static::$publishGroups = [])->bindTo(null, ServiceProvider::class)();
