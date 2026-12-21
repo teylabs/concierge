@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Tey\Concierge\Actions\SuspendMembership;
 use Tey\Concierge\Concierge;
+use Tey\Concierge\Http\Middleware\RequireTwoFactor;
 use Tey\Concierge\Support\CurrentWorkspace;
 use Tey\Concierge\Tenancy\Rls;
 use Tey\Concierge\Tests\TestCase;
@@ -21,7 +22,7 @@ beforeEach(function () {
     Route::middleware(['web', 'auth', 'concierge.workspace'])->get('/_current', fn () => app(Concierge::class)->context()->current()->name);
     Route::middleware(['web', 'auth', 'concierge.fresh'])->get('/_sensitive', fn () => 'ok');
     Route::middleware(['web', 'auth', 'concierge.two-factor'])->group(function () {
-        Route::get('/_home', fn () => 'home');
+        Route::match(['get', 'post'], '/_home', fn () => 'home');
         Route::get('/security', fn () => 'security')->name('security');
         Route::post('/security/two-factor', fn () => 'enrolled');
     });
@@ -93,7 +94,8 @@ it('sends a user without two-factor to set it up, and lets setup itself through'
     config()->set('concierge.two_factor', ['required' => true, 'setup_route' => 'security', 'allow' => []]);
     $this->actingAs($this->alice);
 
-    $this->get('/_home')->assertRedirect('/security');
+    $this->get('/_home')->assertRedirect('/security')->assertSessionHas(RequireTwoFactor::REASON, true);
+    $this->post('/_home')->assertRedirect('/security')->assertSessionHas(RequireTwoFactor::REASON, true);
     $this->getJson('/_home')->assertForbidden();
     $this->get('/security')->assertOk();
     $this->post('/security/two-factor')->assertOk();

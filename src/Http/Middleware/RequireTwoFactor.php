@@ -17,10 +17,14 @@ use Tey\Concierge\Contracts\Member;
  * needs still passes, so it can't loop: the setup route's path and anything below it, and the route names in concierge.two_factor.allow
  * (signing out, password confirmation, Fortify's two-factor routes). A JSON request gets a 403. Fails closed: a setting that isn't true or
  * false, or no setup route, stops the request. A page it turns away is kept as the session's intended URL, so setup can return there
- * (redirect()->intended()), as to an invitation the user was about to accept.
+ * (redirect()->intended()), as to an invitation the user was about to accept. The redirect flashes `RequireTwoFactor::REASON` (true), so the setup
+ * page can explain that two-factor is required before continuing.
  */
 class RequireTwoFactor
 {
+    /** Flashed on the redirect, so the setup page can say why the person was sent there. */
+    public const string REASON = 'concierge.two_factor_required';
+
     public function __construct(protected Concierge $concierge) {}
 
     public function handle(Request $request, Closure $next): Response
@@ -54,6 +58,6 @@ class RequireTwoFactor
             return response()->json(['message' => 'Turn on two-factor authentication to continue.'], 403);
         }
 
-        return $request->isMethod('GET') ? redirect()->guest($setup) : redirect()->to($setup, 303);
+        return ($request->isMethod('GET') ? redirect()->guest($setup) : redirect()->to($setup, 303))->with(self::REASON, true);
     }
 }
