@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
 use Laravel\Fortify\Events\RecoveryCodesGenerated;
@@ -12,6 +13,7 @@ use Laravel\Passkeys\Passkey;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Listeners\SendSecurityMail;
 use Tey\Concierge\Notifications\SecurityNoticeNotification;
+use Tey\Concierge\Notifications\SetPasswordNotification;
 
 const SECURITY_MAC_CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
@@ -82,4 +84,22 @@ it('still accepts v0.19.0\'s two_factor_enabled kind', function () {
     SendSecurityMail::send($this->alice, 'two_factor_enabled');
 
     Notification::assertSentTo($this->alice, SecurityNoticeNotification::class, fn (SecurityNoticeNotification $n) => $n->toMail($this->alice)->subject === 'Two-factor authentication was turned on');
+});
+
+it('sends nothing for a first password set from a welcome link, and tells of the next change', function () {
+    event(new NotificationSent($this->alice, new SetPasswordNotification('token', 'Acme'), 'mail'));
+
+    $this->alice->forceFill(['password' => 'first-secret'])->save();
+    expect(security_kinds($this->alice))->toBe([]);
+
+    $this->alice->forceFill(['password' => 'second-secret'])->save();
+    expect(security_kinds($this->alice))->toBe(['password_changed']);
+});
+
+it('tells of a change once the welcome link has lapsed unused', function () {
+    event(new NotificationSent($this->alice, new SetPasswordNotification('token', 'Acme'), 'mail'));
+    $this->travel((int) config('auth.passwords.'.config('auth.defaults.passwords').'.expire', 60) + 1)->minutes();
+
+    $this->alice->forceFill(['password' => 'new-secret'])->save();
+    expect(security_kinds($this->alice))->toBe(['password_changed']);
 });

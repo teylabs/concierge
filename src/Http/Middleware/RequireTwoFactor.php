@@ -16,7 +16,8 @@ use Tey\Concierge\Contracts\Member;
  * concierge.two_factor.setup_route, from every route the middleware covers. Off (the default), and for a guest, it does nothing. What setup
  * needs still passes, so it can't loop: the setup route's path and anything below it, and the route names in concierge.two_factor.allow
  * (signing out, password confirmation, Fortify's two-factor routes). A JSON request gets a 403. Fails closed: a setting that isn't true or
- * false, or no setup route, stops the request.
+ * false, or no setup route, stops the request. A page it turns away is kept as the session's intended URL, so setup can return there
+ * (redirect()->intended()), as to an invitation the user was about to accept.
  */
 class RequireTwoFactor
 {
@@ -53,6 +54,6 @@ class RequireTwoFactor
             return response()->json(['message' => 'Turn on two-factor authentication to continue.'], 403);
         }
 
-        return redirect()->to($setup, $request->isMethod('GET') ? 302 : 303);
+        return $request->isMethod('GET') ? redirect()->guest($setup) : redirect()->to($setup, 303);
     }
 }

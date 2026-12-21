@@ -4,6 +4,7 @@ use Illuminate\Testing\TestResponse;
 use Tey\Concierge\Actions\AcceptInvitation;
 use Tey\Concierge\Actions\InviteTenant;
 use Tey\Concierge\Actions\RevokeInvitation;
+use Tey\Concierge\Concierge;
 use Tey\Concierge\Registration\Registration;
 use Workbench\App\Models\User;
 
@@ -44,6 +45,16 @@ it('remembers the token from the register link and registers through the unchang
     $alice->forceFill(['email_verified_at' => now()])->save();
     expect(AcceptInvitation::run($alice, $issued->token)->membership->isActive())->toBeTrue();
 })->with('modes');
+
+it('returns an invitee to their invitation after registering, past any detour', function () {
+    config()->set('concierge.registration.mode', 'invitation');
+    app(Concierge::class)->invitationUrlUsing(fn ($invitation, string $token) => url("/join/{$token}"));
+    $issued = issue($this->owner, $this->workspace, 'alice@example.test');
+
+    $this->get("/register?invitation={$issued->token}")->assertOk();
+
+    remembered_register()->assertRedirect(url("/join/{$issued->token}"));
+});
 
 it('registers a tenant invitee through the unchanged form', function () {
     config()->set('concierge.registration.mode', 'invitation');

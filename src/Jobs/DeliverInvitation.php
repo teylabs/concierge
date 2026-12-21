@@ -55,6 +55,7 @@ class DeliverInvitation implements ShouldBeEncrypted, ShouldQueue
             expiresAt: $invitation->expires_at,
             message: $invitation->message,
             sender: $concierge->invitationSender($invitation),
+            workspaceId: $invitation->isAppWide() ? null : $invitation->workspace_id,
         ));
 
         ConciergeModels::invitation()::query()
