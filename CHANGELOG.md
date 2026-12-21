@@ -2,6 +2,13 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.20.4\] - 2026-12-21
+
+- The published `config/concierge.php` reads `CONCIERGE_OWNERS` only when it is a string, so apps that run PHPStan on their config at a strict level no longer fail on it; any other value reads as no owners (#206). A max-level PHPStan check on `config/` now runs in CI.
+- Weekly dependency round: npm dependencies updated within their ranges (#207).
+
+No upgrade steps. Apps that published the config can copy the new `owners` line, and can drop any `(string)` cast they added.
+
 ## \[0.20.3\] - 2026-12-21
 
 `concierge.two-factor` now flashes `RequireTwoFactor::REASON` (`concierge.two_factor_required`, true) when it sends someone to the two-factor setup page, so the page can say why they were sent there (#205). No upgrade steps.
