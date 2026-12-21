@@ -2,6 +2,18 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.20.1\] - 2026-12-21
+
+Fixes from Hubvertical rehearsal run 4 (#203):
+
+- A member deleting their own account no longer ends in a 500. When the actor no longer exists, the audit entry is written with no causer, and their id stays in the properties.
+- Sign-ins and sign-outs are no longer written to a stamped `activity_log`, where every workspace could read them. Signed-in devices keep that record instead.
+- Someone who registers through a member invitation is sent back to the invitation afterwards. `concierge.two-factor` keeps the page it turned away as the intended URL, so a setup page that ends with `redirect()->intended()` returns there.
+- Setting a first password from a `SetPasswordNotification` welcome link no longer sends "Your password was changed".
+- Workspace mail passes `$workspaceId` to its view (and in `toArray()`) next to `$workspaceName`, so a layout can print that workspace's own details, such as its mailing address. It is null for app-wide mail.
+
+No upgrade steps are needed.
+
 ## \[0.20.0\] - 2026-12-20
 
 Four of Concierge's tables take names that say what they hold, so an app's own `memberships` or `invitations` never collides with them (#202):
