@@ -3,6 +3,8 @@
 namespace Tey\Concierge\Listeners;
 
 use Carbon\CarbonImmutable;
+use DateTimeZone;
+use Exception;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Cache;
@@ -101,8 +103,12 @@ final class SendSecurityMail
         // Read only when the model has it (a column, an accessor or a cast), so strict models without one don't throw.
         $own = $user !== null && (array_key_exists('timezone', $user->getAttributes()) || $user->hasGetMutator('timezone') || $user->hasAttributeMutator('timezone'))
             ? $user->getAttribute('timezone') : null;
-        if (is_string($own) && in_array($own, timezone_identifiers_list(), true)) {
-            return $own;
+        if (is_string($own) && $own !== '') {
+            try {
+                return (new DateTimeZone($own))->getName();
+            } catch (Exception) {
+                // Not a zone PHP knows: fall back.
+            }
         }
         $concierge = app(Concierge::class);
         // The workspace in context, else the one the session last worked in (account pages run outside any workspace route).

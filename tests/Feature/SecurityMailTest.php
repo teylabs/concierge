@@ -126,6 +126,16 @@ it('shows the time once, in the person\'s own time zone when they have one, else
     $this->alice->setAttribute('timezone', 'America/Regina');
     SendSecurityMail::send($this->alice, 'two_factor_confirmed');
     expect($when()[1])->toBe('When: Mon, Dec 21, 2026 8:00 AM CST.');
+
+    // An alias PHP accepts but timezone_identifiers_list() leaves out, against a workspace in another zone.
+    app(Concierge::class)->mailSenderUsing(fn ($workspace) => new MailIdentity(timezone: 'America/Halifax'));
+    $this->alice->setAttribute('timezone', 'America/Montreal');
+    SendSecurityMail::send($this->alice, 'two_factor_confirmed');
+    expect($when()[1])->toBe('When: Mon, Dec 21, 2026 9:00 AM EST.');
+
+    $this->alice->setAttribute('timezone', 'Not/AZone');
+    SendSecurityMail::send($this->alice, 'two_factor_confirmed');
+    expect($when()[1])->toBe('When: Mon, Dec 21, 2026 10:00 AM AST.');
 });
 
 it('falls back past a user model with no timezone attribute, even with strict models', function () {
