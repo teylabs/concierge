@@ -1,5 +1,6 @@
 <?php
 
+use Carbon\CarbonImmutable;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Notification;
@@ -14,6 +15,7 @@ use Tey\Concierge\Concierge;
 use Tey\Concierge\Listeners\SendSecurityMail;
 use Tey\Concierge\Notifications\SecurityNoticeNotification;
 use Tey\Concierge\Notifications\SetPasswordNotification;
+use Tey\Concierge\Support\MailIdentity;
 
 const SECURITY_MAC_CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
@@ -42,7 +44,7 @@ it('tells a person their password changed, with when and from where, however it 
         $mail = $n->toMail($this->alice);
 
         return $n->kind === 'password_changed' && $n->device === 'Chrome on macOS' && $n->ipPrefix === '127.0.0.0/24'
-            && $mail->subject === 'Your password was changed' && str_contains($mail->introLines[1], 'From Chrome on macOS, network 127.0.0.0/24.')
+            && $mail->subject === 'Your password was changed' && $mail->introLines[0] === 'Your password was changed.' && str_contains($mail->introLines[1], 'When: ') && $mail->introLines[2] === 'From Chrome on macOS, network 127.0.0.0/24.'
             && $n->notificationCategory() === 'security' && $n->locked();
     });
 
@@ -102,4 +104,25 @@ it('tells of a change once the welcome link has lapsed unused', function () {
 
     $this->alice->forceFill(['password' => 'new-secret'])->save();
     expect(security_kinds($this->alice))->toBe(['password_changed']);
+});
+
+it('shows the time once, in the person\'s own time zone when they have one, else their workspace\'s, else the app\'s', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-21 14:00:00', 'UTC'));
+    $owner = host_user('owner');
+    $acme = host_workspace('Acme', $owner);
+    join_as($acme, $owner, $this->alice);
+    app(Concierge::class)->mailSenderUsing(fn ($workspace) => new MailIdentity(timezone: 'America/Toronto'));
+    $when = fn () => Notification::sent($this->alice, SecurityNoticeNotification::class)->last()->toMail($this->alice)->introLines;
+
+    SendSecurityMail::send($this->alice, 'two_factor_confirmed');
+    expect(array_slice($when(), 0, 2))->toBe(['Two-factor authentication was turned on.', 'When: Mon, Dec 21, 2026 2:00 PM UTC.']);
+
+    $this->actingAs($this->alice);
+    app(Concierge::class)->switchTo($this->alice, $acme);
+    SendSecurityMail::send($this->alice, 'two_factor_confirmed');
+    expect($when()[1])->toBe('When: Mon, Dec 21, 2026 9:00 AM EST.');
+
+    $this->alice->setAttribute('timezone', 'America/Regina');
+    SendSecurityMail::send($this->alice, 'two_factor_confirmed');
+    expect($when()[1])->toBe('When: Mon, Dec 21, 2026 8:00 AM CST.');
 });
