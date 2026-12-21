@@ -6,6 +6,7 @@ use Illuminate\Validation\ValidationException;
 use Tey\Concierge\Actions\ChangeUserRoles;
 use Tey\Concierge\Actions\EstablishOwner;
 use Tey\Concierge\Actions\RemoveUser;
+use Tey\Concierge\Concierge;
 use Tey\Concierge\Models\Account;
 use Tey\Concierge\Support\GrantSet;
 use Tey\Concierge\Support\UserDeletionGuard;
@@ -105,4 +106,17 @@ it('keeps the accounts row through a soft delete and drops it on a force delete'
 
     expect(SoftDeletingUser::withTrashed()->find($owner->id))->toBeNull()
         ->and(Account::query()->find($owner->id))->toBeNull();
+});
+
+it('refuses the last owner through assertCanDeleteAccount before anything is deleted, and passes everyone else', function () {
+    $concierge = app(Concierge::class);
+    $alice = join_app($this->owner, 'alice');
+
+    expect(fn () => $concierge->assertCanDeleteAccount($this->owner))->toThrow(last_owner_refused());
+    $concierge->assertCanDeleteAccount($alice);
+
+    ChangeUserRoles::run($this->owner, $alice, new GrantSet(['owner']));
+    $concierge->assertCanDeleteAccount($this->owner);
+
+    expect(User::query()->find($this->owner->id))->not->toBeNull();
 });

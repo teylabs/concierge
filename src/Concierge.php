@@ -4,19 +4,35 @@ namespace Tey\Concierge;
 
 use Closure;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Bus\PendingBatch;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Bus\PendingChain;
+use Illuminate\Foundation\Bus\PendingDispatch;
+use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
+use Spatie\Multitenancy\Contracts\IsTenant;
 use Tey\Concierge\Contracts\BatchesMembershipReads;
 use Tey\Concierge\Contracts\GrantPolicy;
 use Tey\Concierge\Contracts\Member;
+use Tey\Concierge\Contracts\MembershipSource;
 use Tey\Concierge\Contracts\ScopedAccess;
 use Tey\Concierge\Contracts\Workspace;
 use Tey\Concierge\Contracts\WorkspaceContext;
 use Tey\Concierge\Data\UI\UserAvatar;
 use Tey\Concierge\Data\UI\UserColumn;
+use Tey\Concierge\Devices\Device;
+use Tey\Concierge\Devices\DeviceSignOut;
+use Tey\Concierge\Devices\SignedInDevices;
 use Tey\Concierge\Enums\Mode;
+use Tey\Concierge\Enums\WorkspaceEngine;
+use Tey\Concierge\Exceptions\UnsupportedConfiguration;
 use Tey\Concierge\Http\ConciergeRoutes;
+use Tey\Concierge\Listeners\SendSecurityMail;
 use Tey\Concierge\Models\Account;
 use Tey\Concierge\Models\Invitation;
 use Tey\Concierge\Models\Membership;
@@ -24,9 +40,17 @@ use Tey\Concierge\Models\MembershipScope;
 use Tey\Concierge\Models\TenantInvitation;
 use Tey\Concierge\Support\AppScope;
 use Tey\Concierge\Support\ConciergeModels;
+use Tey\Concierge\Support\CurrentWorkspace;
+use Tey\Concierge\Support\MailIdentity;
 use Tey\Concierge\Support\MembershipDirectory;
 use Tey\Concierge\Support\Roles;
 use Tey\Concierge\Support\Scope;
+use Tey\Concierge\Support\SessionRecentAuthentication;
+use Tey\Concierge\Support\UserDeletionGuard;
+use Tey\Concierge\Support\UserSessions;
+use Tey\Concierge\Support\WorkspaceMember;
+use Tey\Concierge\Tenancy\Rls;
+use Tey\Concierge\Tenancy\Tasks\ConciergeContextTask;
 
 class Concierge
 {
@@ -41,6 +65,15 @@ class Concierge
 
     /** @var (Closure(Member): ?string)|null */
     protected ?Closure $avatarUrl = null;
+
+    /** @var (Closure(Invitation): ?MailIdentity)|null */
+    protected ?Closure $invitationSender = null;
+
+    /** @var (Closure(Workspace): ?MailIdentity)|null */
+    protected ?Closure $mailSender = null;
+
+    /** @var (Closure(object, Notification): list<string>)|null */
+    protected ?Closure $notificationChannels = null;
 
     /** @var array<string, string> */
     protected array $userColumnLabels = [];
@@ -57,6 +90,189 @@ class Concierge
     public function context(): WorkspaceContext
     {
         return app(WorkspaceContext::class);
+    }
+
+    /**
+     * Runs the callback inside the workspace: it is the current workspace (and permission team), and with row-level security on, the
+     * callback runs in a transaction carrying the workspace's id. For queued jobs, commands and anything else outside a workspace request.
+     * The previous workspace is restored afterwards, also when the callback throws. An id is looked up on the workspace model, and an unknown
+     * one throws ModelNotFoundException before anything switches. A workspace that is a spatie/laravel-multitenancy tenant also becomes the
+     * current tenant through its execute(), so its switch tasks run. Pass a block closure, not an arrow function: a job dispatched by an arrow
+     * function is queued only once its pending dispatch is discarded, after the workspace is left. A returned pending dispatch, chain or
+     * batch is therefore dispatched inside the workspace, the method returns null, and a warning names the job once per call site.
+     *
+     * @template TReturn
+     *
+     * @param  Closure(): TReturn  $callback
+     * @return TReturn
+     */
+    public function inWorkspace(Workspace|int $workspace, Closure $callback): mixed
+    {
+        if (is_int($workspace)) {
+            $model = ConciergeModels::workspace();
+            $workspace = $model::query()->findOrFail($workspace);
+        }
+        // The call site, for the warning below: this method's own frame holds where it was called from, unless that was the facade.
+        $caller = array_values(array_filter(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 3), fn (array $frame): bool => ! str_ends_with($frame['file'] ?? '', 'Facades'.DIRECTORY_SEPARATOR.'Facade.php')))[0] ?? [];
+        $site = ($caller['file'] ?? '?').':'.($caller['line'] ?? '?');
+        $inside = fn (): mixed => Rls::within((int) $workspace->getKey(), fn (): mixed => $this->dispatchReturned($callback(), $site));
+        $run = function () use ($workspace, $inside): mixed {
+            // Entered once: when a switch task (Tenancy\Tasks\ConciergeContextTask) already made the tenant the context, a second entry would
+            // outlive Spatie forgetting the tenant (a job that isn't tenant-aware, run synchronously inside), leaving the workspace current.
+            $tasks = (array) config('multitenancy.switch_tenant_tasks', []);
+            $entered = in_array(ConciergeContextTask::class, $tasks, true) || array_key_exists(ConciergeContextTask::class, $tasks);
+            $current = $this->context()->current();
+            if ($entered && $current instanceof Model && $workspace instanceof Model && $current->is($workspace) && $workspace instanceof IsTenant && $workspace->isCurrent()) {
+                return $inside();
+            }
+
+            return $this->context()->run($workspace, $inside);
+        };
+
+        return $workspace instanceof IsTenant ? $workspace->execute($run) : $run();
+    }
+
+    /** @var array<string, true> the call sites that have already logged a returned pending dispatch */
+    private static array $warnedSites = [];
+
+    private function dispatchReturned(mixed $result, string $site): mixed
+    {
+        if (! $result instanceof PendingDispatch && ! $result instanceof PendingChain && ! $result instanceof PendingBatch) {
+            return $result;
+        }
+        $job = match (true) {
+            $result instanceof PendingDispatch => $result->getJob(),
+            $result instanceof PendingChain => $result->job,
+            default => $result->jobs->first(),
+        };
+        if ($result instanceof PendingDispatch) {
+            // Queued by its destructor, here, while the workspace is still current.
+            unset($result);
+        } else {
+            $result->dispatch();
+        }
+        if (! isset(self::$warnedSites[$site])) {
+            self::$warnedSites[$site] = true;
+            Log::warning('Concierge::inWorkspace() callback returned a pending dispatch; it was dispatched inside the workspace and inWorkspace() returns null', ['job' => is_object($job) ? $job::class : get_debug_type($job), 'site' => $site]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Throws a ValidationException on `password` (the field a delete-account form shows errors on) when the user's account may not be deleted
+     * because they own what no one else could take over: app-wide, the last active owner; with workspaces, any workspace. A delete-account
+     * action calls it before it starts; deleting the user model is refused the same way.
+     *
+     * @throws ValidationException
+     */
+    public function assertCanDeleteAccount(Member $user): void
+    {
+        (new UserDeletionGuard)->assertDeletable($user);
+    }
+
+    /** True once the user has confirmed two-factor (Fortify's two_factor_confirmed_at). */
+    public function hasTwoFactor(Member $user): bool
+    {
+        return $user instanceof Model && $user->getAttribute('two_factor_confirmed_at') !== null;
+    }
+
+    /**
+     * Records that the user just confirmed a two-factor code, so
+     * concierge.fresh and RecentAuthentication count them as recently
+     * confirmed. The proof names the user, so it never counts for another
+     * account signed in on the same session. Call it from the app's own
+     * two-factor confirm route.
+     */
+    public function confirmedTwoFactor(Member $user): void
+    {
+        session()->put(SessionRecentAuthentication::TWO_FACTOR_KEY, ['user' => (string) $user->getKey(), 'at' => now()->getTimestamp()]);
+    }
+
+    /**
+     * The user's signed-in devices (concierge.devices), most recently seen
+     * first: every session seen within the session lifetime, with this
+     * request's own marked current.
+     *
+     * @return list<Device>
+     */
+    public function devicesOf(Member&Authenticatable $user): array
+    {
+        return SignedInDevices::list($user->getAuthIdentifier(), $this->sessionId());
+    }
+
+    /**
+     * Signs one of the user's other devices out, by its Device::$id. Put the
+     * route behind concierge.fresh. A remembered device also cycles the
+     * user's remember-me token, so their other devices ask them to sign in
+     * again next time.
+     */
+    public function signOutDevice(Member&Authenticatable $user, int $deviceId): DeviceSignOut
+    {
+        $outcome = SignedInDevices::signOut($user, $deviceId, $this->sessionId());
+        if ($outcome === DeviceSignOut::SignedOut || $outcome === DeviceSignOut::SignedOutAtNextTouch) {
+            SendSecurityMail::send($user, 'device_signed_out');
+        }
+
+        return $outcome;
+    }
+
+    /**
+     * Signs out every device of the user's but this request's, and cycles
+     * their remember-me token, in one transaction (the caller's too, such as
+     * a password change). Returns how many signed-in sessions ended.
+     */
+    public function signOutOtherDevices(Member&Authenticatable $user): int
+    {
+        $ended = DB::transaction(function () use ($user): int {
+            UserSessions::cycleRememberToken($user);
+            if (method_exists($user, 'save')) {
+                $user->save();
+            }
+
+            return SignedInDevices::endAll($user, $this->sessionId());
+        });
+        if ($ended > 0) {
+            SendSecurityMail::send($user, 'other_devices_signed_out');
+        }
+
+        return $ended;
+    }
+
+    /** This request's session id, when it has a session. */
+    private function sessionId(): ?string
+    {
+        $request = request();
+
+        return $request->hasSession() ? $request->session()->getId() : null;
+    }
+
+    /**
+     * Makes the workspace the user's current one for this session, as the
+     * concierge.workspace middleware reads it. Refused (AuthorizationException)
+     * unless the user is an active member, scoped guests included. Concierge's
+     * own workspaces only: the kit engine keeps its own current team.
+     */
+    public function switchTo(Member $user, Workspace $workspace): void
+    {
+        if (WorkspaceEngine::configured() === WorkspaceEngine::Kit) {
+            throw new UnsupportedConfiguration("Concierge::switchTo() remembers Concierge's own workspaces; with concierge.workspaces.engine = 'kit' the kit's current_team_id decides the current team, so switch it there.");
+        }
+
+        $this->requireActiveMembership($user, $workspace);
+
+        app(CurrentWorkspace::class)->remember($workspace);
+    }
+
+    /**
+     * Every workspace the user is an active member of, scoped guest access
+     * included (WorkspaceMember::$guest), as the bound MembershipSource reads it.
+     *
+     * @return list<WorkspaceMember>
+     */
+    public function workspacesOf(Member $user): array
+    {
+        return app(MembershipSource::class)->workspacesOf($user);
     }
 
     /**
@@ -234,6 +450,70 @@ class Concierge
     }
 
     /** @param  Closure(TenantInvitation, string): string  $callback */
+    /**
+     * Who workspace invitations come from: the callback is given the
+     * invitation and returns a MailIdentity (sender, reply-to, sign-off,
+     * timezone), or null for the app's mail defaults. An app with per-workspace
+     * mail settings fills it from them. Null clears it.
+     *
+     * @param  (Closure(Invitation): ?MailIdentity)|null  $callback
+     */
+    public function invitationSenderUsing(?Closure $callback): static
+    {
+        $this->invitationSender = $callback;
+
+        return $this;
+    }
+
+    /** The invitation's sender: invitationSenderUsing()'s, else mailSenderUsing()'s for its workspace, else null. */
+    public function invitationSender(Invitation $invitation): ?MailIdentity
+    {
+        if ($this->invitationSender !== null) {
+            return ($this->invitationSender)($invitation);
+        }
+        $workspace = $invitation->workspace_id === null ? null : $invitation->workspace;
+
+        return $workspace instanceof Workspace ? $this->mailSender($workspace) : null;
+    }
+
+    /**
+     * Who the mail Concierge sends on a workspace's behalf comes from (membership mail, and invitations unless invitationSenderUsing() says
+     * otherwise): the callback is given the workspace and returns a MailIdentity, or null for the app's mail defaults. Null clears it.
+     *
+     * @param  (Closure(Workspace): ?MailIdentity)|null  $callback
+     */
+    public function mailSenderUsing(?Closure $callback): static
+    {
+        $this->mailSender = $callback;
+
+        return $this;
+    }
+
+    public function mailSender(Workspace $workspace): ?MailIdentity
+    {
+        return $this->mailSender === null ? null : ($this->mailSender)($workspace);
+    }
+
+    /**
+     * The channels Concierge's notifications to a person go out on: the callback is given the notifiable and the notification (its
+     * notificationCategory() names its group) and returns Laravel channel names, so the app's notification preferences decide. Without
+     * one, mail. Null clears it.
+     *
+     * @param  (Closure(object, Notification): list<string>)|null  $callback
+     */
+    public function notificationChannelsUsing(?Closure $callback): static
+    {
+        $this->notificationChannels = $callback;
+
+        return $this;
+    }
+
+    /** @return list<string> */
+    public function notificationChannels(object $notifiable, Notification $notification): array
+    {
+        return $this->notificationChannels === null ? ['mail'] : ($this->notificationChannels)($notifiable, $notification);
+    }
+
     public function tenantInvitationUrlUsing(?Closure $callback): static
     {
         $this->tenantInvitationUrl = $callback;

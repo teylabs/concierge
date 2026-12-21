@@ -46,7 +46,7 @@ use Tey\Concierge\Support\Scope;
  */
 class Invitation extends Model
 {
-    protected $table = 'invitations';
+    protected $table = 'member_invitations';
 
     protected $guarded = [];
 

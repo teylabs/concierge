@@ -21,8 +21,8 @@ it('is not set up without the config file or the switch', function () {
 it('migrates without creating concierge tables', function () {
     $this->artisan('migrate')->assertSuccessful();
 
-    expect(Schema::hasTable('memberships'))->toBeFalse()
-        ->and(Schema::hasTable('invitations'))->toBeFalse()
+    expect(Schema::hasTable('workspace_memberships'))->toBeFalse()
+        ->and(Schema::hasTable('member_invitations'))->toBeFalse()
         ->and(Schema::hasTable('owner_invitations'))->toBeFalse();
 });
 
