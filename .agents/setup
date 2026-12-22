@@ -5,7 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 step() { printf '\n==> %s (%ss)\n' "$1" "$SECONDS"; }
-sudo_() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi; }
+sudo_() {
+    if [ "$(id -u)" -ne 0 ]; then sudo "$@"
+    elif [ "${1:-}" = "-u" ]; then runuser -u "$2" -- "${@:3}"
+    else "$@"; fi
+}
 
 php_packages=(php8.5-cli php8.5-bcmath php8.5-curl php8.5-gd php8.5-imagick php8.5-intl php8.5-mbstring php8.5-pgsql php8.5-sqlite3 php8.5-xml php8.5-zip)
 missing=()
@@ -41,8 +45,8 @@ if [ ! -f "$conf_dir/orb-speed.conf" ]; then
     printf 'fsync = off\nsynchronous_commit = off\nfull_page_writes = off\n' | sudo_ tee "$conf_dir/orb-speed.conf" >/dev/null
 fi
 sudo_ pg_ctlcluster $cluster start 2>/dev/null || true
-# The tests connect as the current user over TCP with no password (tests/TestCase.php), as a superuser so they can create roles and policies.
-me="$(id -un)"
+# The tests connect over TCP with no password as CONCIERGE_TEST_DB_USERNAME, else root (tests/TestCase.php), as a superuser so they can create roles and policies.
+me="${CONCIERGE_TEST_DB_USERNAME:-root}"
 sudo_ -u postgres psql -qtAc "select 1 from pg_roles where rolname = '$me'" | grep -q 1 \
     || sudo_ -u postgres psql -qc "create role \"$me\" superuser login"
 sudo_ -u postgres psql -qtAc "select 1 from pg_database where datname = 'concierge_test_core'" | grep -q 1 \
