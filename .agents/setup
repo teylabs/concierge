@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb to run every gate in AGENTS.md: PHP 8.5 with the extensions CI uses, Composer,
+# PostgreSQL for the CONCIERGE_TEST_DB=pgsql tests, the Composer and npm dependencies, and Playwright's Chromium.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+step() { printf '\n==> %s (%ss)\n' "$1" "$SECONDS"; }
+sudo_() {
+    if [ "$(id -u)" -ne 0 ]; then sudo "$@"
+    elif [ "${1:-}" = "-u" ]; then runuser -u "$2" -- "${@:3}"
+    else "$@"; fi
+}
+
+php_packages=(php8.5-cli php8.5-bcmath php8.5-curl php8.5-gd php8.5-imagick php8.5-intl php8.5-mbstring php8.5-pgsql php8.5-sqlite3 php8.5-xml php8.5-zip)
+missing=()
+for package in "${php_packages[@]}" postgresql; do
+    dpkg -s "$package" >/dev/null 2>&1 || missing+=("$package")
+done
+
+if [ "${#missing[@]}" -gt 0 ]; then
+    step "Installing ${missing[*]}"
+    if [ ! -f /etc/apt/sources.list.d/ondrej-php.list ]; then
+        sudo_ apt-get update -qq
+        sudo_ apt-get install -y -qq ca-certificates curl gnupg >/dev/null
+        curl -fsSL --compressed https://packages.sury.org/php/apt.gpg | sudo_ gpg --dearmor --yes -o /usr/share/keyrings/ondrej-php.gpg
+        codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+        echo "deb [signed-by=/usr/share/keyrings/ondrej-php.gpg] https://packages.sury.org/php/ $codename main" | sudo_ tee /etc/apt/sources.list.d/ondrej-php.list >/dev/null
+    fi
+    sudo_ apt-get update -qq
+    sudo_ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}" >/dev/null
+fi
+sudo_ update-alternatives --set php /usr/bin/php8.5 >/dev/null 2>&1 || true
+
+if ! command -v composer >/dev/null 2>&1; then
+    step "Installing Composer"
+    curl -fsSL --compressed -o /tmp/composer.phar https://getcomposer.org/download/latest-stable/composer.phar
+    sudo_ install -m 0755 /tmp/composer.phar /usr/local/bin/composer
+    rm -f /tmp/composer.phar
+fi
+
+step "Configuring PostgreSQL"
+cluster="$(pg_lsclusters --no-header | awk 'NR==1 {print $1" "$2}')"
+conf_dir="/etc/postgresql/${cluster% *}/${cluster#* }/conf.d"
+if [ ! -f "$conf_dir/orb-speed.conf" ]; then
+    printf 'fsync = off\nsynchronous_commit = off\nfull_page_writes = off\n' | sudo_ tee "$conf_dir/orb-speed.conf" >/dev/null
+fi
+sudo_ pg_ctlcluster $cluster start 2>/dev/null || true
+# The tests connect over TCP with no password as CONCIERGE_TEST_DB_USERNAME, else root (tests/TestCase.php), as a superuser so they can create roles and policies.
+me="${CONCIERGE_TEST_DB_USERNAME:-root}"
+sudo_ -u postgres psql -qtAc "select 1 from pg_roles where rolname = '$me'" | grep -q 1 \
+    || sudo_ -u postgres psql -qc "create role \"$me\" superuser login"
+sudo_ -u postgres psql -qtAc "select 1 from pg_database where datname = 'concierge_test_core'" | grep -q 1 \
+    || sudo_ -u postgres createdb -O "$me" concierge_test_core
+hba="$(sudo_ -u postgres psql -qtAc 'show hba_file')"
+if ! sudo_ grep -q 'concierge-orb' "$hba"; then
+    printf 'host all all 127.0.0.1/32 trust # concierge-orb\nhost all all ::1/128 trust # concierge-orb\n' | sudo_ sh -c "cat - '$hba' > '$hba.new' && mv '$hba.new' '$hba'"
+    sudo_ pg_ctlcluster $cluster reload
+fi
+
+step "composer install"
+composer install --no-interaction --no-progress --prefer-dist
+
+step "npm ci"
+if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
+    npm ci --no-audit --no-fund
+fi
+
+step "Playwright Chromium"
+npx --no-install playwright install --with-deps chromium >/dev/null
+
+step "Done"
