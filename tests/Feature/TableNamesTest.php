@@ -16,6 +16,19 @@ it('ends a fresh install on the current table names', function () {
         ->and(collect(Schema::getForeignKeys('membership_scopes'))->firstWhere('columns', ['invitation_id'])['foreign_table'])->toBe('member_invitations');
 });
 
+it('names every index within MySQL\'s and MariaDB\'s limit of 64 characters', function () {
+    // Bites on SQLite, which keeps names whole; PostgreSQL truncates them to 63, so it passes there regardless.
+    $tables = ['workspace_memberships', 'membership_scopes', 'workspace_ownerships', 'member_invitations', 'user_statuses', 'owner_invitations', 'signed_in_devices'];
+
+    $tooLong = collect($tables)
+        ->flatMap(fn (string $table) => collect(Schema::getIndexes($table))->pluck('name'))
+        ->filter(fn (string $name) => strlen($name) > 64)
+        ->values()
+        ->all();
+
+    expect($tooLong)->toBe([]);
+});
+
 it('moves an app upgrading from before 0.12 through both renames, rows intact', function () use ($migration) {
     $migration('update_tables_to_descriptive_names')->down();
     $migration('update_concierge_tables_to_plain_names')->down();

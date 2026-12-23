@@ -54,7 +54,8 @@ return new class extends Migration
             $table->foreignId('revoked_by_id')->nullable()->constrained($users)->nullOnDelete();
             $table->timestamps();
 
-            $table->unique(['membership_id', 'scope_type', 'scope_id', 'active']);
+            // Named, since the generated name (75 characters) is past MySQL's and MariaDB's limit of 64.
+            $table->unique(['membership_id', 'scope_type', 'scope_id', 'active'], 'membership_scopes_active_unique');
             $table->index(['scope_type', 'scope_id']);
         });
     }
