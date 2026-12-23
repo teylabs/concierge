@@ -50,7 +50,8 @@ class TransferOwnership
                 || (int) $recipient->workspace_id !== (int) $workspace->getKey()
                 || $recipient->is($current)
                 || ! $recipient->isActive()
-                || ! $recipientUser?->conciergeHasVerifiedEmail()) {
+                // A soft-deleted user keeps an active membership but loads as null here.
+                || ! $recipientUser?->conciergeHasVerifiedEmail()) { // @phpstan-ignore nullsafe.neverNull
                 Response::deny(__('Ownership can only pass to another active, verified member.'), 'recipient_invalid')->authorize();
             }
 

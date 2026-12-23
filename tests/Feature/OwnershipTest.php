@@ -10,6 +10,7 @@ use Tey\Concierge\Actions\TransferOwnership;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Exceptions\WorkspaceAlreadyEstablished;
 use Tey\Concierge\Support\SessionRecentAuthentication;
+use Workbench\App\Models\SoftDeletingUser;
 
 function transfer_denied(string $code): Closure
 {
@@ -82,6 +83,14 @@ it('requires an active verified recipient in the same workspace', function () {
         ->and(fn () => TransferOwnership::run($this->owner, $unverifiedMembership->fresh()))->toThrow(transfer_denied('recipient_invalid'))
         ->and(fn () => TransferOwnership::run($this->owner, $this->owner->membershipIn($this->workspace)))->toThrow(transfer_denied('recipient_invalid'))
         ->and(fn () => TransferOwnership::run($this->owner, $foreign))->toThrow(transfer_denied('not_owner'));
+});
+
+it('denies a recipient whose account is soft-deleted', function () {
+    // A soft delete keeps the membership active, but its user loads as null.
+    config()->set('concierge.models.user', SoftDeletingUser::class);
+    DB::table('users')->where('id', $this->admin->id)->update(['deleted_at' => now()]);
+
+    expect(fn () => TransferOwnership::run($this->owner, $this->adminMembership->fresh()))->toThrow(transfer_denied('recipient_invalid'));
 });
 
 it('lets the schema hold at most one owner per workspace', function () {
