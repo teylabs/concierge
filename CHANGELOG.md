@@ -2,6 +2,17 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.20.5\] - 2026-12-23
+
+- A fresh `php artisan migrate` in workspace mode now works on MySQL and MariaDB. The membership scopes unique index had a generated name of 75 characters, past their limit of 64 (error 1059). It is now named `membership_scopes_active_unique`. PostgreSQL and SQLite apps are unaffected, and installs that already ran the migration keep their index.
+- Transferring ownership to a member whose account is soft-deleted is denied (`recipient_invalid`) again, instead of failing with an error, under PHPStan 2.4's stricter checks.
+
+### Upgrading
+
+Nothing to do on PostgreSQL or SQLite.
+
+A MySQL or MariaDB app in workspace mode that already hit error 1059 is left half-migrated: `concierge_membership_scopes`, `concierge_invitations.scope_type` and `scope_id`, and `concierge_memberships.guest` exist, but the migration isn't recorded, so a plain `migrate` then fails with error 1060 (duplicate column). Those apps never had a working install, so either run `php artisan migrate:fresh`, or drop `concierge_membership_scopes` and those three columns and run `php artisan migrate` again.
+
 ## \[0.20.4\] - 2026-12-21
 
 - The published `config/concierge.php` reads `CONCIERGE_OWNERS` only when it is a string, so apps that run PHPStan on their config at a strict level no longer fail on it; any other value reads as no owners (#206). A max-level PHPStan check on `config/` now runs in CI.
