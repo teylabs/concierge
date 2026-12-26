@@ -13,6 +13,9 @@ use Workbench\App\Models\Workspace;
 
 class TestCase extends Orchestra
 {
+    /** A database folder for the next application only, so a test that writes migrations into it doesn't reach other parallel workers. */
+    public static ?string $databasePath = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -46,6 +49,10 @@ class TestCase extends Orchestra
     protected function resolveApplicationConfiguration($app)
     {
         parent::resolveApplicationConfiguration($app);
+
+        if (static::$databasePath !== null) {
+            $app->useDatabasePath(static::$databasePath);
+        }
 
         // Testbench has no config/concierge.php, so the test host says it is set up.
         $app['config']->set('concierge.setup', true);

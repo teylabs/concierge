@@ -15,6 +15,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Events\TransactionRolledBack;
+use Illuminate\Database\Migrations\Migrator;
 use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Http\Request;
@@ -150,7 +151,16 @@ class ConciergeServiceProvider extends PackageServiceProvider
         }
 
         if (static::membershipEnabled()) {
-            $package->runsMigrations();
+            // Not runsMigrations(): it loads the package's copy beside a published one, and Laravel knows a migration by its file name, so
+            // both would run. A file named <timestamp>_<its name>.php, as package-tools publishes it, stands in for the package's. Read when
+            // the migrator is first used, so a web request never lists the folder.
+            $this->callAfterResolving('migrator', function (Migrator $migrator) use ($package) {
+                $published = array_map(fn (string $path) => preg_replace('/^\d{4}_\d{2}_\d{2}_\d{6}_/', '', basename($path, '.php')), glob(database_path('migrations/*.php')) ?: []);
+
+                foreach (array_diff($package->migrationFileNames, $published) as $name) {
+                    $migrator->path($package->basePath("/../database/migrations/{$name}.php"));
+                }
+            });
         }
     }
 

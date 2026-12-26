@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\ServiceProvider;
 use Tey\Concierge\ConciergeServiceProvider;
+use Tey\Concierge\Tests\TestCase;
 
 afterEach(function () {
     File::delete(config_path('concierge.php'));
@@ -69,6 +70,26 @@ it('publishes only the config file and the package migrations', function () {
         ->all();
 
     expect($published)->toBe(['concierge.php', 'create_concierge_tables.php', 'create_concierge_tenant_invitations_table.php', 'create_concierge_user_accounts_table.php', 'create_signed_in_devices_table.php', 'stamp_tenant_tables.php', 'update_concierge_invitations_with_acceptor.php', 'update_concierge_invitations_with_message.php', 'update_concierge_invitations_with_scope.php', 'update_concierge_tables_to_plain_names.php', 'update_concierge_tenant_invitations_to_owner_invitations.php', 'update_invitations_with_send_failed_at.php', 'update_owner_invitations_with_foreign_key_indexes.php', 'update_tables_to_descriptive_names.php', 'update_tables_with_foreign_key_indexes.php']);
+});
+
+it('runs a published migration in place of the package\'s copy', function () {
+    $database = sys_get_temp_dir().'/concierge-published-'.getmypid();
+    @mkdir($database.'/migrations', recursive: true);
+    copy(__DIR__.'/../database/migrations/create_concierge_tables.php', $database.'/migrations/2026_01_01_000000_create_concierge_tables.php');
+
+    try {
+        TestCase::$databasePath = $database;
+        $this->refreshApplication();
+        $paths = array_map('realpath', app('migrator')->paths());
+    } finally {
+        TestCase::$databasePath = null;
+        array_map('unlink', glob($database.'/migrations/*.php'));
+        rmdir($database.'/migrations');
+        rmdir($database);
+    }
+
+    expect($paths)->not->toContain(realpath(__DIR__.'/../database/migrations/create_concierge_tables.php'))
+        ->and($paths)->toContain(realpath(__DIR__.'/../database/migrations/update_tables_to_descriptive_names.php'));
 });
 
 it('publishes the package defaults under the concierge-config tag', function () {
