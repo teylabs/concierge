@@ -6,7 +6,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * @internal Adds the indexes Concierge's migrations give its foreign keys.
+ * Adds the indexes Concierge's migrations give its foreign keys. Migrations published into apps call it, so its name and signature stay.
  */
 final class ForeignKeyIndexes
 {
