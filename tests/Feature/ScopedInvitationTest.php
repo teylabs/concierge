@@ -95,7 +95,7 @@ it('creates the scope table and its one-active-row index', function () {
     $indexes = collect(Schema::getIndexes('membership_scopes'))->map(fn (array $i) => implode(',', $i['columns']).($i['unique'] ? ' unique' : ''))->sort()->values()->all();
 
     expect(Schema::getColumnListing('membership_scopes'))->toBe(['id', 'membership_id', 'scope_type', 'scope_id', 'active', 'invitation_id', 'invited_by_id', 'accepted_at', 'revoked_at', 'revoked_by_id', 'created_at', 'updated_at'])
-        ->and($indexes)->toBe(['id unique', 'membership_id,scope_type,scope_id,active unique', 'scope_type,scope_id']);
+        ->and($indexes)->toBe(['id unique', 'invitation_id', 'invited_by_id', 'membership_id,scope_type,scope_id,active unique', 'revoked_by_id', 'scope_type,scope_id']);
 });
 
 it('marks scoped guest access when listing the guest\'s workspaces', function () {
