@@ -2,6 +2,16 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.20.6\] - 2026-12-26
+
+- Concierge's foreign keys get indexes. 22 foreign keys on its tables had none, so deleting a user or workspace, or following an invitation or grant, scanned the table on PostgreSQL and SQLite. Three new migrations add `<table>_<column>_index` for each: one for the membership tables, and one each for owner invitations and support access, which run with their feature. A key that an index already leads with is skipped, so MySQL and MariaDB (which index foreign keys themselves) and apps where the starter kit's matching migration ran first get nothing new. Rolling back leaves the indexes in place.
+
+### Upgrading
+
+Run `php artisan migrate`. If you publish Concierge's migrations, publish them again to get the new ones.
+
+On PostgreSQL, Laravel runs each migration in a transaction, and building an index blocks writes to its table until it finishes. At Concierge's usual table sizes that takes seconds. On a large install, run the migration in a quiet window.
+
 ## \[0.20.5\] - 2026-12-23
 
 - A fresh `php artisan migrate` in workspace mode now works on MySQL and MariaDB. The membership scopes unique index had a generated name of 75 characters, past their limit of 64 (error 1059). It is now named `membership_scopes_active_unique`. PostgreSQL and SQLite apps are unaffected, and installs that already ran the migration keep their index.
