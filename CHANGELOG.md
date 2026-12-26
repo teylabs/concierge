@@ -2,6 +2,18 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.20.7\] - 2026-12-26
+
+- A migration your app published runs in place of Concierge's own copy. Before, Concierge loaded its copies beside the published ones, and Laravel knows a migration by its file name, so after `php artisan vendor:publish --tag=concierge-migrations` both ran and `migrate` failed on duplicate tables. Fresh installs that publish, such as new apps, hit it first.
+- Concierge lists `database/migrations` only when the migrator is first used, so web requests never do.
+
+### Upgrading
+
+Nothing to do if your app doesn't publish Concierge's migrations.
+
+- Publish only before a migration has run, never after: Laravel treats a copy published later as a new migration. A migration added in a later release, or by turning on a feature, runs from the package. If you published after migrating, delete the published copies.
+- Concierge treats any file in `database/migrations` named `<timestamp>_<its migration name>.php` as its published copy. If one of your own migrations uses such a name, such as `..._stamp_tenant_tables.php`, rename it before upgrading, or Concierge's migration won't run.
+
 ## \[0.20.6\] - 2026-12-26
 
 - Concierge's foreign keys get indexes. 22 foreign keys on its tables had none, so deleting a user or workspace, or following an invitation or grant, scanned the table on PostgreSQL and SQLite. Three new migrations add `<table>_<column>_index` for each: one for the membership tables, and one each for owner invitations and support access, which run with their feature. A key that an index already leads with is skipped, so MySQL and MariaDB (which index foreign keys themselves) and apps where the starter kit's matching migration ran first get nothing new. Rolling back leaves the indexes in place.
