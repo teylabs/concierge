@@ -29,12 +29,31 @@ class RlsQueuedHandler extends CallQueuedHandler
             // Run synchronously inside a workspace (dispatchSync, the sync queue), it would otherwise share the caller's transaction and its id.
             return Rls::outside(fn (): mixed => parent::dispatchThroughMiddleware($job, $command));
         }
-        $tenant = config('multitenancy.tenant_model');
-        // With a Spatie tenant model, its current tenant is the only source: a context left over from the caller must not stand in for it.
-        $workspace = (is_string($tenant) && is_a($tenant, IsTenant::class, true) ? $tenant::current() : app(Concierge::class)->context()->current())
+        $workspace = self::currentWorkspace()
             ?? throw new RuntimeException('rls_workspace_required: '.(is_object($command) ? $command::class : get_debug_type($command)).' ran with no current workspace');
 
         return Rls::within((int) $workspace->getKey(), fn (): mixed => parent::dispatchThroughMiddleware($job, $command));
+    }
+
+    /**
+     * Restoring a job's models reads the database before dispatchThroughMiddleware() runs, so a model on a protected table would read as missing.
+     * With a workspace current (Spatie made the tenant current for a tenant-aware job), the job is restored inside that workspace.
+     */
+    protected function getCommand(array $data)
+    {
+        $workspace = Rls::enabled() ? self::currentWorkspace() : null;
+
+        return $workspace === null
+            ? parent::getCommand($data)
+            : Rls::within((int) $workspace->getKey(), fn (): mixed => parent::getCommand($data));
+    }
+
+    /** With a Spatie tenant model, its current tenant is the only source: a context left over from the caller must not stand in for it. */
+    private static function currentWorkspace(): ?object
+    {
+        $tenant = config('multitenancy.tenant_model');
+
+        return is_string($tenant) && is_a($tenant, IsTenant::class, true) ? $tenant::current() : app(Concierge::class)->context()->current();
     }
 
     /**

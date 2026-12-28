@@ -1,12 +1,21 @@
 <?php
 
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Spatie\Multitenancy\Jobs\TenantAware;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Models\Invitation;
 use Tey\Concierge\Tenancy\Rls;
+use Tey\Concierge\Tenancy\RlsQueuedHandler;
 use Tey\Concierge\Tests\TestCase;
 use Workbench\App\Models\Workspace;
 
@@ -22,6 +31,31 @@ class RlsProbeNote extends Model
 
     protected $connection = 'runtime';
 }
+
+/** A queued job that carries a protected record, as SerializesModels stores it: by key, read again when the job is restored. */
+class CarriesProbeNote implements ShouldQueue
+{
+    use SerializesModels;
+
+    public function __construct(public RlsProbeNote $note) {}
+}
+
+/** The same, run through the queue as a tenant-aware job: Spatie makes its tenant current, then the job is restored and handled. */
+class ReadsProbeNote implements ShouldQueue, TenantAware
+{
+    use Dispatchable, Queueable, SerializesModels;
+
+    public static ?string $read = null;
+
+    public function __construct(public RlsProbeNote $note) {}
+
+    public function handle(): void
+    {
+        self::$read = $this->note->body;
+    }
+}
+
+class ReadsEncryptedProbeNote extends ReadsProbeNote implements ShouldBeEncrypted {}
 
 beforeEach(function () {
     if (! TestCase::usesPostgres()) {
@@ -244,3 +278,30 @@ it('binds a route model on a protected table inside concierge.workspace, so its 
     $this->actingAs($owner)->get('/_notes/'.$ours)->assertOk()->assertSee('acme');
     $this->get('/_notes/'.$theirs)->assertNotFound();
 });
+
+it('restores a queued job\'s protected models inside its workspace', function () {
+    config()->set('multitenancy.tenant_model', null);
+    Rls::protect(RLS_TABLE);
+    $workspace = host_workspace('Acme', host_user('owner'));
+    $id = DB::connection('pgsql')->table(RLS_TABLE)->insertGetId(['workspace_id' => $workspace->id, 'body' => 'carried']);
+    $data = ['command' => serialize(new CarriesProbeNote(Rls::within($workspace->id, fn () => RlsProbeNote::query()->findOrFail($id))))];
+    $handler = app(RlsQueuedHandler::class);
+    $restore = (new ReflectionMethod($handler, 'getCommand'))->getClosure($handler);
+
+    expect(fn () => $restore($data))->toThrow(ModelNotFoundException::class)
+        ->and(app(Concierge::class)->context()->run($workspace, fn () => $restore($data))->note->body)->toBe('carried');
+});
+
+it('restores a tenant-aware job\'s protected models in the tenant Spatie made current', function (string $job) {
+    Rls::protect(RLS_TABLE);
+    $workspace = host_workspace('Acme', host_user('owner'));
+    $id = DB::connection('pgsql')->table(RLS_TABLE)->insertGetId(['workspace_id' => $workspace->id, 'body' => 'carried']);
+    $note = Rls::within($workspace->id, fn () => RlsProbeNote::query()->findOrFail($id));
+    ReadsProbeNote::$read = null;
+
+    // As a dispatch from inside the workspace leaves it in the payload, with no RLS transaction around the worker.
+    Context::add(config('multitenancy.current_tenant_context_key'), $workspace->id);
+    $job::dispatchSync($note);
+
+    expect(ReadsProbeNote::$read)->toBe('carried');
+})->with([ReadsProbeNote::class, ReadsEncryptedProbeNote::class]);
