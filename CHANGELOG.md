@@ -2,6 +2,19 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.20.8\] - 2026-12-28
+
+- With row-level security on, a tenant-aware queued job that carries a model from a protected table can load it. Laravel restores a job's models before its middleware and `handle()` run, and Concierge set the workspace only around those, so the model read as missing and the job failed with `ModelNotFoundException`. The job is now restored inside its workspace too.
+- Signing a device out inside a transaction of your own waits for that transaction to commit. Before, the session ended at once, so a rollback brought back the device's row but left it signed out. Inside your transaction, `signOutDevice()` returns `SignedOut`, which then means "once it commits".
+
+### Known limit
+
+With row-level security on, a queued notification or mailable that carries a model from a protected table still can't run in a worker: spatie/laravel-multitenancy restores it to decide whether it is tenant-aware, before Concierge can set the workspace. Pass the model's key and load it in the notification instead.
+
+### Upgrading
+
+Nothing to do.
+
 ## \[0.20.7\] - 2026-12-26
 
 - A migration your app published runs in place of Concierge's own copy. Before, Concierge loaded its copies beside the published ones, and Laravel knows a migration by its file name, so after `php artisan vendor:publish --tag=concierge-migrations` both ran and `migrate` failed on duplicate tables. Fresh installs that publish, such as new apps, hit it first.
