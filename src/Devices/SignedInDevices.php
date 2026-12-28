@@ -357,7 +357,8 @@ final class SignedInDevices
      * Signs one of the person's other devices out. `Missing`: no row of theirs by that id (someone else's or one already gone, alike). `Current`:
      * this request's own session, which signing out here ends instead. Otherwise the row is retired, the session marked revoked and destroyed:
      * `SignedOut`, or `SignedOutAtNextTouch` when neither the marker nor the handler could reach their store, so the device's next touch ends it.
-     * A remembered device cycles the person's remember-me token, the only way to keep it from signing back in.
+     * A remembered device cycles the person's remember-me token, the only way to keep it from signing back in. Inside the caller's transaction the
+     * session ends once that commits (a rollback leaves the device signed in), so the result is `SignedOut`: it can't yet know about the stores.
      */
     public static function signOut(Authenticatable $user, int $deviceId, ?string $currentSessionId): DeviceSignOut
     {
@@ -369,7 +370,8 @@ final class SignedInDevices
             return DeviceSignOut::Current;
         }
         // One transaction: the row and the remember-me token change together, or neither does.
-        $ending = DB::transaction(function () use ($row, $user): ?array {
+        $ended = null;
+        $ending = DB::transaction(function () use ($row, $user, &$ended): ?array {
             // The person's row first, as track() and endAll() take it, so saving a cycled remember-me token below never waits on them while they wait on this row.
             self::lockUser($user->getAuthIdentifier());
             // The row first: it is the authority, so even with the store down that session fails its next touch. Gone meanwhile (another tab): already
@@ -386,14 +388,20 @@ final class SignedInDevices
                 }
             }
 
-            return self::ending($row);
+            // Once this commits (with the caller's transaction, when there is one), the session is marked revoked and destroyed, as endAll()'s are.
+            // Registered here, so it waits on this connection's transaction, not one the caller holds on another.
+            $ending = self::ending($row);
+            DB::afterCommit(function () use ($ending, &$ended): void {
+                $ended = self::end(...$ending);
+            });
+
+            return $ending;
         });
         if ($ending === null) {
             return DeviceSignOut::Missing;
         }
 
-        // Committed: now the session is marked revoked and destroyed.
-        return self::end(...$ending) ? DeviceSignOut::SignedOut : DeviceSignOut::SignedOutAtNextTouch;
+        return $ended === false ? DeviceSignOut::SignedOutAtNextTouch : DeviceSignOut::SignedOut;
     }
 
     /**

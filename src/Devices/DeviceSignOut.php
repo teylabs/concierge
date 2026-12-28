@@ -11,7 +11,7 @@ enum DeviceSignOut: string
     /** The request's own device: sign out here instead. Nothing changed. */
     case Current = 'current';
 
-    /** Signed out: its next request is a guest's. */
+    /** Signed out: its next request is a guest's. Inside the caller's transaction, once that commits. */
     case SignedOut = 'signed_out';
 
     /** Its row is gone but the cache and session stores couldn't be reached: it is signed out within concierge.devices.touch_minutes. */

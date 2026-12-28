@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tey\Concierge\Concierge;
+use Tey\Concierge\Devices\DeviceSignOut;
 use Tey\Concierge\Devices\SignedInDevices;
 use Tey\Concierge\Exceptions\UnsupportedConfiguration;
 use Tey\Concierge\Http\Middleware\TrackSignedInDevice;
@@ -255,6 +256,60 @@ it('signs another device out on each session driver', function (string $driver) 
         ->and(device_signed_in($b))->toBeFalse()
         ->and(device_signed_in($a))->toBeTrue();
 })->with(['file', 'database', 'memcached']);
+
+it('leaves the device signed in when the caller\'s transaction around its sign-out rolls back', function () {
+    config()->set('session.driver', 'file');
+    $owner = host_user('owner');
+    $b = new DeviceBrowser(DEVICE_IPHONE, '198.51.100.7');
+    device_sign_in(new DeviceBrowser, $owner);
+    $bId = device_sign_in($b, $owner);
+
+    expect(fn () => DB::transaction(function () use ($owner, $bId) {
+        SignedInDevices::signOut($owner, (int) device_row($bId)->id, null);
+        throw new RuntimeException('the caller failed');
+    }))->toThrow(RuntimeException::class, 'the caller failed');
+
+    expect(device_row($bId))->not->toBeNull()
+        ->and(is_file(device_file($bId)))->toBeTrue()
+        ->and(device_signed_in($b))->toBeTrue();
+});
+
+it('ends a remembered device\'s session once the caller\'s transaction around its sign-out commits', function () {
+    config()->set('session.driver', 'file');
+    $owner = host_user('owner');
+    $b = new DeviceBrowser(DEVICE_IPHONE, '198.51.100.7');
+    device_sign_in(new DeviceBrowser, $owner);
+    $bId = device_sign_in($b, $owner, remember: true);
+    $token = $owner->fresh()->getRememberToken();
+
+    $result = DB::transaction(function () use ($owner, $bId) {
+        $result = SignedInDevices::signOut($owner->fresh(), (int) device_row($bId)->id, null);
+        expect(is_file(device_file($bId)))->toBeTrue();
+
+        return $result;
+    });
+
+    expect($result)->toBe(DeviceSignOut::SignedOut)
+        ->and(is_file(device_file($bId)))->toBeFalse()
+        ->and($owner->fresh()->getRememberToken())->not->toBe($token)
+        ->and(device_signed_in($b))->toBeFalse();
+});
+
+it('ends the session at once when the caller\'s only transaction is on another connection', function () {
+    config()->set('session.driver', 'file');
+    config()->set('database.connections.other', config('database.connections.'.config('database.default')));
+    $owner = host_user('owner');
+    $b = new DeviceBrowser(DEVICE_IPHONE, '198.51.100.7');
+    device_sign_in(new DeviceBrowser, $owner);
+    $bId = device_sign_in($b, $owner);
+
+    DB::connection('other')->beginTransaction();
+    SignedInDevices::signOut($owner, (int) device_row($bId)->id, null);
+    DB::connection('other')->rollBack();
+
+    expect(is_file(device_file($bId)))->toBeFalse()
+        ->and(device_signed_in($b))->toBeFalse();
+});
 
 it('tells the person when one of their devices is signed out, with security mail on', function () {
     config()->set('concierge.notifications.security', true);
