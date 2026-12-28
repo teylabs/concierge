@@ -1,14 +1,15 @@
 <?php
 
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Route;
 use Tey\Concierge\Actions\SyncRoleDefinitions;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\Enums\Mode;
+use Tey\Concierge\Notifications\SetPasswordNotification;
 use Tey\Concierge\Support\Roles;
 use Workbench\App\Models\User;
 
@@ -30,7 +31,12 @@ it('creates an owner with a random hash and a usable password broker link, only 
     expect(Hash::info($password)['algoName'])->toBe('bcrypt')
         ->and(app(Concierge::class)->isOwner($target))->toBeTrue();
 
-    Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user) {
+    Notification::assertSentTo($user, SetPasswordNotification::class, function (SetPasswordNotification $notification) use ($user) {
+        Route::get('/reset-password/{token}', fn () => 'reset')->name('password.reset');
+        $mail = $notification->toMail($user);
+        expect($mail->subject)->toStartWith('Set your password for')
+            ->and(implode(' ', $mail->introLines))->not->toContain('reset')
+            ->and($mail->actionUrl)->toContain($notification->token);
         expect(Password::broker()->tokenExists($user, $notification->token))->toBeTrue();
 
         $status = Password::reset([
@@ -126,9 +132,9 @@ it('previews creation or a role addition without writing users, roles, ownership
     if ($existing) {
         host_user('first');
     }
-    $tables = ['users', 'roles', 'model_has_roles', 'password_reset_tokens', 'account_statuses'];
+    $tables = ['users', 'roles', 'model_has_roles', 'password_reset_tokens', 'user_statuses'];
     if ($this->ownerWorkspace) {
-        $tables = [...$tables, 'memberships', 'ownerships'];
+        $tables = [...$tables, 'workspace_memberships', 'workspace_ownerships'];
     }
     $before = collect($tables)->mapWithKeys(fn ($table) => [$table => DB::table($table)->get()->all()])->all();
 
@@ -155,10 +161,10 @@ it('rolls back a new owner when the real password broker refuses to send a link'
         ->and($error['error'])->toContain('rolled back', 'config/auth.php', 'php artisan concierge:owners')
         ->and(User::query()->count())->toBe(0)
         ->and(DB::table('model_has_roles')->count())->toBe(0)
-        ->and(DB::table('account_statuses')->count())->toBe(0);
+        ->and(DB::table('user_statuses')->count())->toBe(0);
     if ($this->ownerWorkspace) {
         expect(app(Concierge::class)->ownerOf($this->ownerWorkspace))->toBeNull()
-            ->and(DB::table('memberships')->count())->toBe(0);
+            ->and(DB::table('workspace_memberships')->count())->toBe(0);
     }
     Notification::assertNothingSent();
 });

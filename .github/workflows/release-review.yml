@@ -1,6 +1,6 @@
 name: release review
 
-# Library release PRs (head release-* or release/*) get one Copilot review, per the house rule "Review on promotion".
+# Library release PRs (head release-* or release/*, base main or a *.x maintenance branch) get one Copilot review, per the house rule "Review on promotion".
 # The repository's Copilot ruleset matches base branches only, and release PRs target main.
 on:
   pull_request:
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   copilot:
-    if: (startsWith(github.head_ref, 'release-') || startsWith(github.head_ref, 'release/')) && !github.event.pull_request.draft
+    if: (startsWith(github.head_ref, 'release-') || startsWith(github.head_ref, 'release/')) && (github.base_ref == 'main' || endsWith(github.base_ref, '.x')) && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -106,6 +106,7 @@ class ConciergeMembershipSource implements MembershipSource
             roles: $roles[(int) $membership->workspace_id][(int) $membership->user_id] ?? [],
             owner: in_array((int) $membership->getKey(), $owners, true),
             joinedAt: $membership->joined_at,
+            guest: (bool) $membership->guest,
         ))->values()->all();
     }
 }

@@ -3,10 +3,12 @@
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
 use Tey\Concierge\Actions\EstablishWorkspace;
 use Tey\Concierge\Actions\InviteMember;
 use Tey\Concierge\Actions\SyncRoleDefinitions;
+use Tey\Concierge\Concierge;
 use Tey\Concierge\Contracts\MembershipSource;
 use Tey\Concierge\Contracts\WorkspaceContext;
 use Tey\Concierge\Exceptions\UnsupportedConfiguration;
@@ -62,8 +64,8 @@ it('signs in locally without writing ownership or membership to a read-only kit 
     $this->assertAuthenticatedAs(User::query()->where('email', LOCAL_LOGIN_EMAIL)->sole());
     expect($team->owner())->toBeNull()
         ->and(DB::table('team_members')->count())->toBe(0)
-        ->and(DB::table('memberships')->count())->toBe(0)
-        ->and(DB::table('ownerships')->count())->toBe(0)
+        ->and(DB::table('workspace_memberships')->count())->toBe(0)
+        ->and(DB::table('workspace_ownerships')->count())->toBe(0)
         ->and(DB::table('model_has_roles')->count())->toBe(0);
 });
 
@@ -148,7 +150,7 @@ it('lets a kit member through concierge.member and refuses them after removal', 
 
     $this->actingAs($mia)->get("/{$acme->slug}/members")->assertOk()->assertSee('ok');
     $this->actingAs($mia)->get('/dashboard')->assertOk()->assertSee('ok');
-    expect(DB::table('memberships')->count())->toBe(0);
+    expect(DB::table('workspace_memberships')->count())->toBe(0);
 
     $acme->memberships()->where('user_id', $mia->id)->delete();
 
@@ -207,8 +209,8 @@ it("refuses concierge's write actions on a kit team, naming the take-over issue"
     expect(fn () => $write($olive, $team))->toThrow(WorkspaceNotManaged::class, 'teylabs/concierge#57');
 
     expect(app(MembershipSource::class)->members($team))->toHaveCount(1)
-        ->and(DB::table('memberships')->count())->toBe(0)
-        ->and(DB::table('invitations')->count())->toBe(0);
+        ->and(DB::table('workspace_memberships')->count())->toBe(0)
+        ->and(DB::table('member_invitations')->count())->toBe(0);
 })->with([
     'invite' => [fn (User $actor, Team $team) => InviteMember::run($actor, $team, 'new@example.test', new GrantSet(['admin']))],
     'establish' => [fn (User $actor, Team $team) => EstablishWorkspace::run($team, $actor)],
@@ -245,4 +247,20 @@ it('shows the workspace engine in about', function () {
     Artisan::call('about', ['--only' => 'concierge', '--json' => true]);
 
     expect(json_decode(Artisan::output(), true)['concierge'])->toMatchArray(['mode' => 'workspaces', 'workspace_engine' => 'kit']);
+});
+
+it('refuses Concierge::switchTo, since the kit keeps its own current team', function () {
+    $team = kit_team('Acme', ['owner' => TeamRole::Owner]);
+    $owner = User::query()->where('email', 'owner@example.test')->first();
+
+    expect(fn () => app(Concierge::class)->switchTo($owner, $team))->toThrow(UnsupportedConfiguration::class, 'current_team_id');
+});
+
+it('refuses deleting the account of a kit team owner, and passes a member', function () {
+    kit_team('Acme', ['alice' => TeamRole::Owner, 'bob' => TeamRole::Member]);
+    $concierge = app(Concierge::class);
+
+    expect(fn () => $concierge->assertCanDeleteAccount(User::query()->where('email', 'alice@example.test')->firstOrFail()))
+        ->toThrow(fn (ValidationException $e) => expect($e->errors())->toBe(['password' => ['This account owns Acme; transfer ownership of that workspace or delete it before deleting the account.']]));
+    $concierge->assertCanDeleteAccount(User::query()->where('email', 'bob@example.test')->firstOrFail());
 });

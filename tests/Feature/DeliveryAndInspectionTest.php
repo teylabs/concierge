@@ -1,5 +1,6 @@
 <?php
 
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Notification;
@@ -11,6 +12,7 @@ use Tey\Concierge\Concierge;
 use Tey\Concierge\Enums\InvitationState;
 use Tey\Concierge\Jobs\DeliverInvitation;
 use Tey\Concierge\Notifications\InvitationNotification;
+use Tey\Concierge\Support\MailIdentity;
 
 beforeEach(function () {
     $this->owner = host_user('owner');
@@ -106,4 +108,41 @@ it('marks a delivery that ran out of retries as failed, and clears it on the nex
     // A failure for an older generation (resent since) leaves the new one alone.
     (new DeliverInvitation($fresh->id, $fresh->generation - 1, 'old'))->failed();
     expect($fresh->fresh()->send_failed_at)->toBeNull();
+});
+
+it('sends the invitation as the workspace when the app names its sender, with the expiry in its timezone', function () {
+    Notification::fake();
+    $this->travelTo(CarbonImmutable::parse('2026-12-20 12:00', 'UTC'));
+    config()->set('concierge.invitations.expires_after_days', 7);
+    $concierge = app(Concierge::class)->invitationUrlUsing(fn ($invitation, $token) => "https://host.test/invitations/{$token}");
+    $concierge->invitationSenderUsing(fn ($invitation) => new MailIdentity(
+        fromName: $invitation->workspace->name.' front desk', replyTo: 'frontdesk@acme.test', salutation: 'See you soon, Acme', timezone: 'America/Toronto',
+    ));
+
+    issue($this->owner, $this->workspace, 'a@example.test');
+
+    Notification::assertSentOnDemand(InvitationNotification::class, function (InvitationNotification $n, array $channels, object $notifiable) {
+        $mail = $n->toMail($notifiable);
+        $expires = $n->expiresAt->copy()->setTimezone('America/Toronto');
+
+        return $mail->from === [config('mail.from.address'), 'Acme front desk']
+            && $mail->replyTo === [['frontdesk@acme.test', null]]
+            && $mail->salutation === 'See you soon, Acme'
+            && in_array('This invitation expires '.$expires->format('D, M j, Y g:i A').' EST.', $mail->outroLines, true);
+    });
+});
+
+it('keeps the app\'s mail defaults without a sender, and names the zone of the expiry', function () {
+    Notification::fake();
+    config()->set('app.timezone', 'UTC');
+    app(Concierge::class)->invitationUrlUsing(fn ($invitation, $token) => "https://host.test/invitations/{$token}");
+
+    issue($this->owner, $this->workspace, 'a@example.test');
+
+    Notification::assertSentOnDemand(InvitationNotification::class, function (InvitationNotification $n, array $channels, object $notifiable) {
+        $mail = $n->toMail($notifiable);
+
+        return $mail->from === [] && $mail->replyTo === [] && $mail->salutation === null
+            && str_ends_with(collect($mail->outroLines)->first(fn ($line) => str_starts_with($line, 'This invitation expires')), ' UTC.');
+    });
 });

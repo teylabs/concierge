@@ -18,7 +18,7 @@ use Tey\Concierge\Support\ConciergeModels;
  */
 class Ownership extends Model
 {
-    protected $table = 'ownerships';
+    protected $table = 'workspace_ownerships';
 
     protected $primaryKey = 'workspace_id';
 

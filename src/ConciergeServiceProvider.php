@@ -9,15 +9,24 @@ use Illuminate\Auth\Events\Validated;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Cookie\Middleware\EncryptCookies;
+use Illuminate\Database\Events\MigrationsEnded;
+use Illuminate\Database\Events\NoPendingMigrations;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Database\Events\TransactionCommitted;
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Http\Request;
+use Illuminate\Queue\CallQueuedHandler;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
+use Spatie\Multitenancy\Contracts\IsTenant;
 use Tey\Concierge\Boost\ToolRegistrar;
 use Tey\Concierge\Commands\DeactivateUserCommand;
 use Tey\Concierge\Commands\ImportMembersCommand;
@@ -37,6 +46,7 @@ use Tey\Concierge\Contracts\PageResponder;
 use Tey\Concierge\Contracts\RecentAuthentication;
 use Tey\Concierge\Contracts\ScopedAccess;
 use Tey\Concierge\Contracts\WorkspaceContext;
+use Tey\Concierge\Devices\SignedInDevices;
 use Tey\Concierge\Enums\Mode;
 use Tey\Concierge\Enums\WorkspaceEngine;
 use Tey\Concierge\Exceptions\UnsupportedConfiguration;
@@ -47,12 +57,20 @@ use Tey\Concierge\Http\Middleware\EnsureAccountActive;
 use Tey\Concierge\Http\Middleware\GuardSupportSession;
 use Tey\Concierge\Http\Middleware\RefuseDuringSupportSession;
 use Tey\Concierge\Http\Middleware\RequireActiveMembership;
+use Tey\Concierge\Http\Middleware\RequireFreshAuthentication;
 use Tey\Concierge\Http\Middleware\RequireScopedAccess;
+use Tey\Concierge\Http\Middleware\RequireTwoFactor;
+use Tey\Concierge\Http\Middleware\TrackSignedInDevice;
+use Tey\Concierge\Http\Middleware\UseCurrentWorkspace;
+use Tey\Concierge\Http\Middleware\WithinWorkspaceRls;
 use Tey\Concierge\Install\AppInspector;
 use Tey\Concierge\Kit\KitMembershipSource;
 use Tey\Concierge\Kit\KitWorkspaceContext;
 use Tey\Concierge\Listeners\EndSupportSessionOnLogout;
+use Tey\Concierge\Listeners\RecordActivity;
 use Tey\Concierge\Listeners\RefuseDeactivatedUser;
+use Tey\Concierge\Listeners\SendMembershipMail;
+use Tey\Concierge\Listeners\SendSecurityMail;
 use Tey\Concierge\Listeners\VerifyEmailOnPasswordReset;
 use Tey\Concierge\LocalAuth\LocalAuthServiceProvider;
 use Tey\Concierge\Registration\RegistrationServiceProvider;
@@ -72,6 +90,11 @@ use Tey\Concierge\Support\SessionRecentAuthentication;
 use Tey\Concierge\Support\SupportAwareRecentAuthentication;
 use Tey\Concierge\Support\SupportSessions;
 use Tey\Concierge\Support\UserDeletionGuard;
+use Tey\Concierge\Tenancy\Console\RlsCheckCommand;
+use Tey\Concierge\Tenancy\Console\RlsRoleCommand;
+use Tey\Concierge\Tenancy\Rls;
+use Tey\Concierge\Tenancy\RlsQueuedHandler;
+use Tey\Concierge\Tenancy\RuntimeGrants;
 
 class ConciergeServiceProvider extends PackageServiceProvider
 {
@@ -116,7 +139,7 @@ class ConciergeServiceProvider extends PackageServiceProvider
     /** Runs before the package's migrations are booted, so these are published and run as before. */
     protected function configureSetUpPackage(Package $package): void
     {
-        $package->hasMigrations(['create_concierge_tables', 'create_concierge_user_accounts_table', 'update_concierge_invitations_with_message', 'update_concierge_invitations_with_acceptor', 'update_concierge_invitations_with_scope', 'update_concierge_tables_to_plain_names', 'update_invitations_with_send_failed_at']);
+        $package->hasMigrations(['create_concierge_tables', 'create_concierge_user_accounts_table', 'update_concierge_invitations_with_message', 'update_concierge_invitations_with_acceptor', 'update_concierge_invitations_with_scope', 'update_concierge_tables_to_plain_names', 'update_invitations_with_send_failed_at', 'create_signed_in_devices_table', 'stamp_tenant_tables', 'update_tables_to_descriptive_names']);
 
         if (static::tenantInvitationsEnabled()) {
             $package->hasMigrations(['create_concierge_tenant_invitations_table', 'update_concierge_tenant_invitations_to_owner_invitations']);
@@ -261,14 +284,27 @@ class ConciergeServiceProvider extends PackageServiceProvider
         // A reset through the emailed link proves the mailbox (README: Security).
         Event::listen(PasswordReset::class, VerifyEmailOnPasswordReset::class);
         RequestMemo::listen($this->app);
+        // Checked in every set-up app, so a devices block Concierge can't honour never boots quietly.
+        SignedInDevices::validate();
+        // About the account, not a membership, so on in local-login-only apps too.
+        SendSecurityMail::register();
 
         if (! static::membershipEnabled()) {
+            // Concierge's migrations, signed_in_devices among them, run only with membership on.
+            if (SignedInDevices::enabled()) {
+                throw new UnsupportedConfiguration('concierge.devices.enabled needs concierge.features.membership, which runs the signed_in_devices migration. Turn membership on, or set concierge.devices.enabled to false.');
+            }
+
             return;
         }
 
         $this->app->make(Router::class)->aliasMiddleware('concierge.member', RequireActiveMembership::class);
         $this->app->make(Router::class)->aliasMiddleware('concierge.active', EnsureAccountActive::class);
         $this->app->make(Router::class)->aliasMiddleware('concierge.scoped', RequireScopedAccess::class);
+        $this->bootTenancy();
+        RecordActivity::register();
+        SendMembershipMail::register();
+        $this->bootDevices();
         Event::listen(Validated::class, RefuseDeactivatedUser::class);
         Event::listen(Login::class, [InvitationHandoff::class, 'resume']);
         // The handoff encrypts itself, so a host's cookie encryption must leave it alone.
@@ -304,6 +340,79 @@ class ConciergeServiceProvider extends PackageServiceProvider
             $this->commands([DeactivateUserCommand::class, ImportMembersCommand::class, InstallCommand::class, InviteCommand::class, OwnersCommand::class, PagesCommand::class, RestoreUserCommand::class, RolesCommand::class, SyncRolesCommand::class]);
             ConciergeScaffolds::register();
         }
+    }
+
+    /**
+     * Row-level security (opt-in, PostgreSQL only): the concierge.rls middleware, the runtime role command, the remembered transaction setting
+     * kept honest, and the runtime role granted again after every migrate.
+     */
+    protected function bootTenancy(): void
+    {
+        $router = $this->app->make(Router::class);
+        $router->aliasMiddleware('concierge.rls', WithinWorkspaceRls::class);
+        // One name for an app's workspace routes: the session's current workspace, an active membership in it, and RLS for the request.
+        $router->middlewareGroup('concierge.workspace', [UseCurrentWorkspace::class, 'concierge.member', 'concierge.rls']);
+        $router->aliasMiddleware('concierge.fresh', RequireFreshAuthentication::class);
+        $router->aliasMiddleware('concierge.two-factor', RequireTwoFactor::class);
+        // Ahead of route-model binding, which Laravel otherwise runs first: a bound record on a protected table is looked up inside the
+        // workspace's RLS transaction, and a non-member is refused before any lookup.
+        $this->callAfterResolving(HttpKernel::class, function (HttpKernel $kernel): void {
+            if ($kernel instanceof Kernel) {
+                foreach ([UseCurrentWorkspace::class, RequireActiveMembership::class, WithinWorkspaceRls::class] as $middleware) {
+                    $kernel->addToMiddlewarePriorityBefore(SubstituteBindings::class, $middleware);
+                }
+            }
+        });
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([RlsRoleCommand::class, RlsCheckCommand::class]);
+        }
+
+        if (! config('concierge.tenancy.rls.enabled', false)) {
+            return;
+        }
+
+        // A new outermost transaction, the outermost commit and any rollback can change the setting behind Rls's back, as can raw SQL that names it.
+        Event::listen([TransactionBeginning::class, TransactionCommitted::class, TransactionRolledBack::class], static function (TransactionBeginning|TransactionCommitted|TransactionRolledBack $event): void {
+            if ($event instanceof TransactionRolledBack || $event->connection->transactionLevel() <= ($event instanceof TransactionBeginning ? 1 : 0)) {
+                Rls::forget($event->connection);
+            }
+        });
+        Event::listen(QueryExecuted::class, static function (QueryExecuted $query): void {
+            if (Rls::touches($query->sql)) {
+                Rls::forget($query->connection);
+            }
+        });
+        // With spatie/laravel-multitenancy, a tenant-aware job runs inside its workspace's RLS transaction and fails closed without one.
+        if (interface_exists(IsTenant::class)) {
+            $this->app->bind(CallQueuedHandler::class, RlsQueuedHandler::class);
+        }
+        // Read now: migrate --database makes the migrator the default connection.
+        $grants = new RuntimeGrants(Rls::connection());
+        Event::listen([MigrationsEnded::class, NoPendingMigrations::class], [$grants, 'handle']);
+    }
+
+    /**
+     * Signed-in devices (opt-in): the concierge.devices middleware for an app to place, and with concierge.devices.enabled on, that middleware
+     * on `web` and the sign-in and sign-out listeners.
+     */
+    protected function bootDevices(): void
+    {
+        $router = $this->app->make(Router::class);
+        $router->aliasMiddleware('concierge.devices', TrackSignedInDevice::class);
+
+        if (! SignedInDevices::enabled()) {
+            return;
+        }
+
+        // Through the HTTP kernel when there is one, as for the support session guard.
+        $router->pushMiddlewareToGroup('web', TrackSignedInDevice::class);
+        $this->callAfterResolving(HttpKernel::class, function (HttpKernel $kernel): void {
+            if ($kernel instanceof Kernel) {
+                $kernel->appendMiddlewareToGroup('web', TrackSignedInDevice::class);
+            }
+        });
+        SignedInDevices::listen($this->app->make('events'));
     }
 
     /**

@@ -88,7 +88,7 @@ it('reads fresh after an ownership write, even one through the query builder', f
     $source = app(MembershipSource::class);
     expect($source->member($this->acme, $this->adam)?->owner)->toBeFalse();
 
-    DB::table('ownerships')->where('workspace_id', $this->acme->getKey())->update(['membership_id' => $this->membership->getKey()]);
+    DB::table('workspace_ownerships')->where('workspace_id', $this->acme->getKey())->update(['membership_id' => $this->membership->getKey()]);
 
     expect($source->member($this->acme, $this->adam)?->owner)->toBeTrue();
 });
@@ -97,7 +97,7 @@ it('forgets reads made inside a transaction that rolls back', function () {
     $source = app(MembershipSource::class);
 
     DB::beginTransaction();
-    DB::table('ownerships')->where('workspace_id', $this->acme->getKey())->update(['membership_id' => $this->membership->getKey()]);
+    DB::table('workspace_ownerships')->where('workspace_id', $this->acme->getKey())->update(['membership_id' => $this->membership->getKey()]);
     expect($source->member($this->acme, $this->adam)?->owner)->toBeTrue();
     DB::rollBack();
 

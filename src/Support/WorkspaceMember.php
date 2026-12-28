@@ -18,5 +18,7 @@ final readonly class WorkspaceMember
         public array $roles,
         public bool $owner,
         public ?CarbonInterface $joinedAt,
+        // A scoped guest: reaches only the records its membership is scoped to.
+        public bool $guest = false,
     ) {}
 }

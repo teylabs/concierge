@@ -171,6 +171,93 @@ return [
 
     'recent_authentication_seconds' => null,
 
+    // Where concierge.fresh sends a user who hasn't confirmed recently. The route returns them to the intended URL.
+    'fresh_check_route' => 'password.confirm',
+
+    /*
+     * Required two-factor, enforced by the concierge.two-factor middleware on
+     * the routes the app puts it on. A user has two-factor once their
+     * two_factor_confirmed_at column (Fortify's) is set. setup_route names the
+     * app's page where they turn it on; it and the routes in allow still pass.
+     */
+    'two_factor' => [
+        'required' => false,
+        'setup_route' => null,
+        'allow' => ['logout', 'password.confirm', 'password.confirm.store', 'password.confirmation', 'two-factor.*', 'verification.*'],
+    ],
+
+    /*
+     * Signed-in devices: one signed_in_devices row per signed-in session, so a
+     * user can see where they are signed in and sign a device out. Off until
+     * enabled, which adds the concierge.devices middleware to `web` and
+     * listens for sign-in and sign-out. Each signed-in request reads one
+     * revocation mark from the cache store (store; null means the default)
+     * and writes the device's last-seen time at most every touch_minutes.
+     * country_header is null or 'CF-IPCountry', read only behind Cloudflare.
+     */
+    'devices' => [
+        'enabled' => false,
+        'touch_minutes' => 5,
+        'country_header' => null,
+        'store' => null,
+    ],
+
+    /*
+     * PostgreSQL row-level security, a second tenant lock under the app's own
+     * workspace scoping. Off by default and a no-op on other databases. With it
+     * on, protect each workspace table in a migration with Rls::protect(), add
+     * the concierge.rls middleware after concierge.member, run jobs through
+     * Concierge::inWorkspace(), and connect the app as a runtime role made by
+     * php artisan concierge:rls:role (not the tables' owner, no BYPASSRLS).
+     */
+    'tenancy' => [
+        'rls' => [
+            'enabled' => false,
+            // The runtime connection the app queries through; null means the default.
+            'connection' => null,
+            // The owner (migrator) connection; concierge:rls:role runs on it.
+            'admin_connection' => null,
+            // The transaction setting and policy name. A kit app keeps 'kit.workspace_id' and 'kit_workspace'.
+            'setting' => 'concierge.workspace_id',
+            'policy' => 'workspace_isolation',
+            // Workspace tables the guard should not report as unprotected.
+            'except' => [],
+            // Tables whose rows the app does not stamp with a workspace itself. Concierge's migration stamps the ones
+            // that exist (Rls::stamp()), and the guard fails while one exists without a workspace_id column. Rows
+            // whose type column holds a shared type stay shared; by default those are the user model's rows and
+            // rows with no type at all.
+            'tenant_tables' => [
+                'media' => ['type_column' => 'model_type'],
+                'activity_log' => ['type_column' => 'subject_type'],
+            ],
+        ],
+    ],
+
+    /*
+     * The audit trail: with spatie/laravel-activitylog installed, Concierge's
+     * events and every sign-in and sign-out are written to the `concierge` log.
+     */
+    'audit' => [
+        'enabled' => true,
+    ],
+
+    /*
+     * Membership mail: the person a change is about hears of it (roles changed,
+     * removed, suspended, reinstated, ownership transferred), and whoever sent
+     * an invitation hears when it is accepted. Off by default, so an app that
+     * upgrades sends nothing new. Concierge::mailSenderUsing() sends it as the
+     * workspace; Concierge::notificationChannelsUsing() picks the channels.
+     *
+     * Security mail: a person hears of every change to how they sign in
+     * (password, email address at the old one, two-factor, recovery codes,
+     * passkeys, signed-out devices), with when and from where. Always mailed,
+     * whatever the channels callback says. Off by default, as above.
+     */
+    'notifications' => [
+        'membership' => false,
+        'security' => false,
+    ],
+
     /*
      * Who may create an account through the app's registration form. Modes:
      * open (anyone), domains (an email on one of the domains, or a valid

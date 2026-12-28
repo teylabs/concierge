@@ -9,6 +9,7 @@ use Tey\Concierge\ConciergeServiceProvider;
 use Tey\Concierge\Enums\InvitationStatus;
 use Tey\Concierge\Models\Invitation;
 use Tey\Concierge\Models\TenantInvitation;
+use Tey\Concierge\Rules\MayRegister;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\InvitationHandoff;
 use Tey\Concierge\Support\InvitationRules;
@@ -141,15 +142,9 @@ final class Registration
             return RegistrationRefusal::InvitationInvalid;
         }
 
-        $hash = Invitation::hashToken($token);
+        $invitation = self::invitation($token);
 
-        $invitation = ConciergeModels::invitation()::query()->where('token_hash', $hash)->first();
-
-        if ($invitation === null && ConciergeServiceProvider::tenantInvitationsEnabled()) {
-            $invitation = ConciergeModels::tenantInvitation()::query()->where('token_hash', $hash)->first();
-        }
-
-        if (! $invitation instanceof Invitation && ! $invitation instanceof TenantInvitation) {
+        if ($invitation === null) {
             return RegistrationRefusal::InvitationInvalid;
         }
 
@@ -160,6 +155,32 @@ final class Registration
             ! hash_equals(InvitationRules::normalizeEmail($invitation->email), InvitationRules::normalizeEmail($email)) => RegistrationRefusal::InvitationForAnotherEmail,
             default => null,
         };
+    }
+
+    /**
+     * The email of the invitation this registration comes from (the token on the request, else the one remembered from the register link or
+     * the invitation handoff), while it is still pending and unexpired; null otherwise. For the app's register page to prefill the email.
+     */
+    public static function invitedEmail(?Request $request = null): ?string
+    {
+        $request ??= request();
+        $token = $request->input(MayRegister::TOKEN_INPUT);
+        $token = is_string($token) && trim($token) !== '' ? trim($token) : self::remembered($request);
+        $invitation = $token !== null && ConciergeServiceProvider::membershipEnabled() ? self::invitation($token) : null;
+
+        return $invitation !== null && $invitation->status === InvitationStatus::Pending && ! $invitation->isExpired() ? $invitation->email : null;
+    }
+
+    private static function invitation(#[SensitiveParameter] string $token): Invitation|TenantInvitation|null
+    {
+        $hash = Invitation::hashToken($token);
+        $invitation = ConciergeModels::invitation()::query()->where('token_hash', $hash)->first();
+
+        if ($invitation === null && ConciergeServiceProvider::tenantInvitationsEnabled()) {
+            $invitation = ConciergeModels::tenantInvitation()::query()->where('token_hash', $hash)->first();
+        }
+
+        return $invitation instanceof Invitation || $invitation instanceof TenantInvitation ? $invitation : null;
     }
 
     private static function decideByDomain(string $email, #[SensitiveParameter] ?string $token): RegistrationDecision

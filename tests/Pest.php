@@ -15,6 +15,7 @@ use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Support\GrantSet;
 use Tey\Concierge\Support\IssuedInvitation;
 use Tey\Concierge\Tests\AppMode\AppModeTestCase;
+use Tey\Concierge\Tests\Devices\DevicesTestCase;
 use Tey\Concierge\Tests\Fortify\FortifyAppWideTestCase;
 use Tey\Concierge\Tests\Fortify\FortifyTestCase;
 use Tey\Concierge\Tests\Import\ImportTestCase;
@@ -32,6 +33,7 @@ use Tey\Concierge\Tests\Setup\LateSetupTestCase;
 use Tey\Concierge\Tests\Setup\NotSetUpTestCase;
 use Tey\Concierge\Tests\Standalone\StandaloneTestCase;
 use Tey\Concierge\Tests\SupportAccess\SupportAccessTestCase;
+use Tey\Concierge\Tests\Tenancy\TenancyTestCase;
 use Tey\Concierge\Tests\TenantOff\TenantInvitationsOffTestCase;
 use Tey\Concierge\Tests\TestCase;
 use Workbench\App\Models\User;
@@ -53,6 +55,8 @@ uses(ImportTestCase::class, RefreshDatabase::class)->in('Import');
 // Support access adds its own tables, so DatabaseMigrations (see AppModeTestCase).
 uses(SupportAccessTestCase::class, DatabaseMigrations::class)->in('SupportAccess');
 uses(RefreshDatabase::class)->in('Feature');
+// Signed-in devices turned on at boot, with file sessions of their own (see DevicesTestCase).
+uses(DevicesTestCase::class, RefreshDatabase::class)->in('Devices');
 uses(TestCase::class, RefreshDatabase::class)->in('Boost');
 // No RefreshDatabase: on a shared PostgreSQL database whichever class migrates first decides the
 // schema, and this one boots without the tenant migration. It must not touch the database.
@@ -64,6 +68,8 @@ uses(InstallTestCase::class)->in('Setup/InstallTest.php');
 uses(ExistingInstallTestCase::class, RefreshDatabase::class)->in('Setup/ExistingInstallTest.php');
 uses(TestCase::class)->in('Setup/SetupSwitchTest.php');
 uses(DatabaseMigrations::class)->in('Concurrency');
+// Real commits, so the separate runtime connection sees the rows (see tests/Tenancy/RlsTest.php).
+uses(TenancyTestCase::class, DatabaseMigrations::class)->in('Tenancy');
 // The app-wide leg: its own schema, so DatabaseMigrations (see AppModeTestCase).
 uses(AppModeTestCase::class, DatabaseMigrations::class)->in('AppMode');
 

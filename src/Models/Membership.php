@@ -30,7 +30,7 @@ use Tey\Concierge\Support\ConciergeModels;
  */
 class Membership extends Model
 {
-    protected $table = 'memberships';
+    protected $table = 'workspace_memberships';
 
     protected $guarded = [];
 
