@@ -206,10 +206,14 @@ final class SignedInDevices
         if ($agent === null || trim($agent) === '') {
             return [null, null];
         }
+        // Before Chrome and Safari, whose tokens these browsers also send. Brave (and Vivaldi on desktop) send Chrome's agent unchanged, and an
+        // iPad asking for desktop sites sends a Mac's, so those read as Chrome and macOS: the agent doesn't tell them apart.
         $browser = match (true) {
-            str_contains($agent, 'Edg/') => 'Edge',
-            str_contains($agent, 'OPR/') || str_contains($agent, 'Opera') => 'Opera',
-            str_contains($agent, 'Firefox/') => 'Firefox',
+            str_contains($agent, 'Edg/') || str_contains($agent, 'EdgiOS/') || str_contains($agent, 'EdgA/') => 'Edge',
+            str_contains($agent, 'OPR/') || str_contains($agent, 'OPiOS/') || str_contains($agent, 'Opera') => 'Opera',
+            str_contains($agent, 'Firefox/') || str_contains($agent, 'FxiOS/') => 'Firefox',
+            str_contains($agent, 'SamsungBrowser/') => 'Samsung Internet',
+            str_contains($agent, 'Vivaldi/') => 'Vivaldi',
             str_contains($agent, 'Chrome/') || str_contains($agent, 'CriOS') => 'Chrome',
             str_contains($agent, 'Safari/') => 'Safari',
             default => null,

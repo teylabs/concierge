@@ -908,3 +908,18 @@ it('leaves a kit app\'s signed_in_devices table and its rows alone, and refuses 
     expect(fn () => $migration->up())->toThrow(UnsupportedConfiguration::class, 'php artisan migrate')
         ->and(Schema::getColumnListing('signed_in_devices'))->toBe(['id', 'serial']);
 });
+
+it('names the browser a person actually uses, not the engine it is built on', function (string $agent, array $expected) {
+    expect(SignedInDevices::agentParts($agent))->toBe($expected);
+})->with([
+    'Firefox on iPhone' => ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15', ['Firefox', 'iOS']],
+    'Edge on iPhone' => ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 EdgiOS/131.0.2903.68 Mobile/15E148 Safari/605.1.15', ['Edge', 'iOS']],
+    'Chrome on iPhone' => ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1', ['Chrome', 'iOS']],
+    'Safari on iPhone' => [DEVICE_IPHONE, ['Safari', 'iOS']],
+    'Edge on Android' => ['Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 EdgA/131.0.2903.70', ['Edge', 'Android']],
+    'Samsung Internet' => ['Mozilla/5.0 (Linux; Android 14; SAMSUNG SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/27.0 Chrome/125.0.0.0 Mobile Safari/537.36', ['Samsung Internet', 'Android']],
+    'Vivaldi on Android' => ['Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 Vivaldi/7.0.3495.6', ['Vivaldi', 'Android']],
+    'Opera on iPhone' => ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) OPiOS/16.0.15 Mobile/15E148 Safari/9537.53', ['Opera', 'iOS']],
+    'Chrome on a Mac' => [DEVICE_MAC, ['Chrome', 'macOS']],
+    'Firefox on Windows' => [DEVICE_WINDOWS, ['Firefox', 'Windows']],
+]);
