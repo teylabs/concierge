@@ -2,6 +2,18 @@
 
 All notable changes to `concierge` will be documented in this file.
 
+## \[0.20.9\] - 2027-01-02
+
+- Signed-in devices and security mail name the browser a person uses. Firefox and Edge on an iPhone showed as Safari, and Samsung Internet, Edge on Android and Vivaldi on Android showed as Chrome; Opera on iPhone is named too. A wrong name in a security email can look like someone else's sign-in.
+
+### Known limit
+
+Brave, Vivaldi on desktop and an iPad asking for desktop sites send another browser's user agent unchanged, so they still show as Chrome, or as Safari on macOS. The server can't tell them apart.
+
+### Upgrading
+
+Nothing to do. Rows stored before the upgrade keep their old browser name until that device signs in again.
+
 ## \[0.20.8\] - 2026-12-28
 
 - With row-level security on, a tenant-aware queued job that carries a model from a protected table can load it. Laravel restores a job's models before its middleware and `handle()` run, and Concierge set the workspace only around those, so the model read as missing and the job failed with `ModelNotFoundException`. The job is now restored inside its workspace too.
